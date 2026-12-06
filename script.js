@@ -618,6 +618,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  // Importar catálogo de canciones desde Biblioteca
+  safeAdd("importCatalogBtn", "click", async () => {
+    const btn = $("importCatalogBtn");
+    if (!btn) return;
+    try {
+      btn.disabled = true;
+      btn.textContent = "Importando...";
+      const { importCatalog } = await import("./modules/biblioteca.js?v=4");
+      const results = await importCatalog();
+      const successful = results.filter(r => r.success).length;
+      const total = results.length;
+      btn.textContent = `Importar catálogo de canciones`;
+      btn.disabled = false;
+      if (successful > 0) {
+        toast(`${successful}/${total} canción(es) importada(s) correctamente`, "success");
+      } else if (total > 0) {
+        toast("No se pudieron importar las canciones", "error");
+      }
+    } catch (err) {
+      console.error("Error importing catalog:", err);
+      toast("Error al importar catálogo: " + err.message, "error");
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Importar catálogo de canciones";
+      }
+    }
+  });
+
   // Carga inicial diferida
   try {
     const { initSettings, loadAvailableMics, toggleMic2Visibility } = await import("./modules/config.js?v=9");
