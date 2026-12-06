@@ -1335,3 +1335,169 @@ export function clearUploadSelection() {
 
   console.log("🧼 Interfaz de carga reiniciada de forma segura.");
 }
+
+/**
+ * Importa las canciones del catálogo integrado al catálogo/karaoke-catalog/
+ * en la biblioteca de Supabase + Cloudflare R2.
+ * 
+ * Este módulo lee catalog.json y los archivos de audio (.mp3) de cada canción,
+ * los sube a Cloudflare R2 y crea registros en la tabla `library` de Supabase.
+ * Después, las canciones aparecen en la pestaña Biblioteca y pueden seleccionarse
+ * en la vista Karaoke.
+ * 
+ * @returns {Promise<Array>} Array de resultados {success, id, error} por cada canción
+ */
+export async function importCatalog() {
+  // Configuración desde index.html (window VITE_*)
+  const r2BaseUrl = window.VITE_CLOUDFLARE_R2_BASE_URL;
+  const supabaseUrl = window.VITE_SUPABASE_URL;
+  const supabaseAnonKey = window.VITE_SUPABASE_ANON_KEY;
+
+  if (!r2BaseUrl || !supabaseUrl || !supabaseAnonKey) {
+    toast("Configuración de Cloudflare R2 o Supabase no encontrada en index.html", "error");
+    return [];
+  }
+
+  // Leer catálogo local
+  let catalog;
+  try {
+    const resp = await fetch("karaoke-catalog/catalog.json");
+    catalog = await resp.json();
+  } catch (e) {
+    toast("No se pudo leer catalog.json", "error");
+    console.error(e);
+    return [];
+  }
+
+  // Helper: obtener Supabase client
+  function getSupabase() {
+    if (typeof window.getSupabaseClient === "function") {
+      return window.getSupabaseClient();
+    }
+    // Si ya vino cargado como objeto global
+    if (typeof window.supabase !== "undefined" && window.supabase) {
+      return window.supabase;
+    }
+    return null;
+  }
+
+  const supa = getSupabase();
+  if (!supa) {
+    toast("No se pudo inicializar Supabase client", "error");
+    return [];
+  }
+
+  // Mapear tipo de archivo en Supabase
+  function mapType(songType) {
+    if (songType === "karaoke" || songType === "pista") return "karaoke";
+    return "karaoke"; // por defecto todos los del catálogo son karaoke
+  }
+
+  const results = [];
+  const songs = catalog.songs || [];
+
+  for (const song of songs) {
+    const folder = song.folder;
+    if (!folder) {
+      results.push({ success: false, error: `Canción sin folder: ${song.id}` });
+      continue;
+    }
+
+    const audioFile = `${folder}/audio.mp3`;
+    const safeName = song.id.replace(/[^a-zA-Z0-9]/g, "_");
+    const fileName = `${safeName}.mp3`;
+    const r2Key = `audio_${audioFile}`; // prefijo que espera el worker
+    const mimeType = "audio/mpeg";
+
+    // 1. Subir a Cloudflare R2 usando el worker API
+    try {
+      const uploadUrl = `${r2BaseUrl}/api/upload?fileName=${encodeURIComponent(r2Key)}&mimeType=${encodeURIComponent(mimeType)}`;
+      const fetchResp = await fetch(uploadUrl, {
+        method: "POST",
+        body: await (async () => {
+          // Fetch the audio file from the local folder
+          const audioResp = await fetch(`karaoke-catalog/${audioFile}`);
+          return await audioResp.arrayBuffer();
+        })()
+      });
+
+      if (!fetchResp.ok) {
+        const errTxt = await fetchResp.text();
+        results.push({ success: false, error: `R2 upload failed for ${song.title}: ${errTxt}` });
+        console.error(`R2 upload error for ${song.title}:`, errTxt);
+        continue;
+      }
+
+      const uploadData = await fetchResp.json();
+      if (!uploadData || !uploadData.fileUrl) {
+        results.push({ success: false, error: `R2 upload no retornó fileUrl para ${song.title}` });
+        continue;
+      }
+
+      const fileUrl = uploadData.fileUrl;
+      console.log(`✅ ${song.title} subido a R2: ${fileUrl}`);
+
+      // 2. Insertar registro en Supabase library
+      try {
+        // Normalizar nombre para la BD (quitar extensión si ya la tiene)
+        let baseName = song.title;
+        if (baseName.toLowerCase().endsWith(".mp3")) {
+          baseName = baseName.substring(0, baseName.length - 4);
+        }
+
+        const { data, error } = await supa.from("library").insert({
+          name: baseName,
+          type: "karaoke",
+          file_url: fileUrl,
+          file_path: r2Key,
+          isSincronizada: true, // catálogo pre-sincronizado
+          metadata: {
+            artist: song.artist,
+            id: song.id,
+            folder: folder
+          },
+          date: new Date().toISOString()
+        }).select();
+
+        if (error) throw error;
+
+        const recordId = data?.[0]?.id;
+        console.log(`✅ ${song.title} guardado en Supabase ID: ${recordId}`);
+
+        // 3. Marcar como listo para karaoke (opcional: verificar que los metadatos estén bien)
+        results.push({ success: true, id: recordId, title: song.title });
+
+        // Pequeña pausa para no saturar la red seguidas
+        await new Promise(r => setTimeout(r, 200));
+
+      } catch (supaErr) {
+        console.error(`❌ Error guardando ${song.title} en Supabase:`, supaErr);
+        results.push({ success: false, error: supaErr.message || "Error desconocido", title: song.title });
+      }
+
+    } catch (fetchErr) {
+      console.error(`❌ Error subiendo ${song.title} a R2:`, fetchErr);
+      results.push({ success: false, error: fetchErr.message || "Error desconocido", title: song.title });
+    }
+  }
+
+  // Después de importar, invalidar cache y re-renderizar biblioteca
+  try {
+    // Invalidar caches de biblioteca
+    window.libraryRenderSeq = (window.libraryRenderSeq || 0) + 1;
+    window.libraryCache = null;
+    window.libraryListCache = null;
+    window.libraryListPromise = null;
+    window.libraryFetchSeq = (window.libraryFetchSeq || 0) + 1;
+
+    // Re-renderizar la biblioteca para que aparezcan los nuevos ítems
+    if (typeof renderLibrary === "function") {
+      renderLibrary("todos");
+    }
+    console.log("✅ Biblioteca re-renderizada después de importar catálogo");
+  } catch (renderErr) {
+    console.error("Error re-renderizando biblioteca:", renderErr);
+  }
+
+  return results;
+}
