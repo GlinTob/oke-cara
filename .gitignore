@@ -1,0 +1,25 @@
+# Dependencies
+.psci_modules
+.spago
+bower_components
+node_modules
+.env
+.env.local
+.env.*.local
+.dev.vars
+*.pem
+*.key
+
+# Generated files
+.psci
+output
+
+# Herramientas y despliegue
+.wrangler/
+.vercel/
+separador/.venv/
+*.log
+
+# Sistema
+Thumbs.db
+.DS_Store
