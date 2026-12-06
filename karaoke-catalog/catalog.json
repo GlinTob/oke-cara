@@ -1,0 +1,17 @@
+{
+  "version": "1.0",
+  "songs": [
+    {
+      "id": "canela-en-rama-el-kanka",
+      "title": "Canela en rama",
+      "artist": "El Kanka y Camilo",
+      "folder": "canela-en-rama-el-kanka"
+    },
+    {
+      "id": "pelo-suelto-elsa-y-elmar",
+      "title": "Pelo Suelto",
+      "artist": "Elsa y Elmar y Conociendo Rusia",
+      "folder": "pelo-suelto-elsa-y-elmar"
+    }
+  ]
+}
