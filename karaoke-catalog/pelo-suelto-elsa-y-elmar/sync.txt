@@ -1,0 +1,267 @@
+#TITLE:Pelo suelto
+#ARTIST:Desconocido
+#MP3:Pelo suelto.mp3
+#BPM:120
+#GAP:27427
+#DUETSINGERP1:P1
+#DUETSINGERP2:P2
+DUO
+: 0 8 0 Amanece 
+: 8 1 0 y 
+: 9 3 2 son 
+: 12 4 2 casi 
+: 17 3 2 las 
+: 20 4 16 diez
+- 25
+: 25 9 15 Nunca 
+: 34 8 13 tomo 
+: 42 8 -1 café 
+: 49 4 15 en 
+: 53 4 15 la 
+: 57 11 15 mañana
+- 68
+: 68 2 4 La 
+: 70 8 4 ansiedad 
+: 78 2 4 me 
+: 80 4 2 pasa 
+: 84 1 2 a 
+: 84 7 4 visitar
+- 91
+: 91 1 0 A 
+: 92 6 2 veces 
+: 99 3 0 me 
+: 101 10 4 preocupo 
+: 112 4 0 por 
+: 116 5 9 nada
+- 121
+: 121 12 0 ¿Qué 
+: 133 6 4 va 
+: 139 3 7 a 
+: 142 9 2 ser 
+: 152 6 4 de 
+: 158 6 0 ti 
+: 164 25 0 conmigo?
+- 189
+: 189 14 -3 ¿Qué 
+: 203 7 4 va 
+: 210 4 2 a 
+: 213 11 2 ser 
+: 224 7 -3 de 
+: 231 7 -3 mí 
+: 238 28 -3 contigo?
+- 266
+: 266 2 4 La 
+: 268 7 4 verdad, 
+: 275 3 1 soy 
+: 278 2 2 un 
+: 280 4 2 pibe 
+: 284 6 4 normal
+- 289
+: 289 7 0 Solo 
+: 297 5 2 que 
+: 302 4 4 me 
+: 306 4 0 la 
+: 309 7 0 paso 
+: 317 15 0 viajando
+- 331
+: 331 5 0 Hablé 
+: 336 2 4 de 
+: 338 4 0 vos, 
+: 342 2 0 le 
+: 344 5 2 conté 
+: 349 1 -5 a 
+: 350 2 0 mi 
+: 352 4 4 mamá
+- 356
+: 356 1 14 Y 
+: 357 3 2 me 
+: 360 6 14 dijo 
+: 365 4 14 que 
+: 369 6 2 siga 
+: 375 10 0 remando
+- 385
+: 385 14 0 ¿Qué 
+: 399 7 4 va 
+: 405 3 7 a 
+: 409 10 2 ser 
+: 419 7 4 de 
+: 426 7 0 ti 
+: 433 28 0 conmigo?
+- 461
+: 461 2 0 De 
+: 463 9 0 momento, 
+: 472 5 11 llevo 
+: 477 2 0 el 
+: 479 4 0 pelo 
+: 484 6 0 suelto
+- 490
+: 490 7 0 Nada 
+: 497 4 0 va 
+: 501 2 0 a 
+: 503 13 0 sacarme 
+: 516 4 0 de 
+: 519 7 0 aquí
+- 527
+: 527 3 0 Tú, 
+: 530 9 0 contento, 
+: 539 6 0 fluyes 
+: 545 3 0 con 
+: 548 2 0 el 
+: 550 6 -8 viento
+- 557
+: 557 8 11 Nada 
+: 565 4 0 va 
+: 569 2 14 a 
+: 571 16 9 alejarte 
+: 587 4 11 de 
+: 591 4 11 mí
+- 595
+P2
+: 595 4 0 Llega 
+: 599 2 2 la 
+: 601 4 2 noche 
+: 605 1 2 y 
+: 606 6 0 siempre 
+: 612 5 0 quiero 
+: 616 4 4 salir
+- 620
+: 620 3 0 No 
+: 624 5 0 soy 
+: 628 5 0 fan 
+: 633 3 4 de 
+: 636 13 0 quedarme 
+: 649 3 0 en 
+: 652 3 0 la 
+: 656 6 0 cama
+- 662
+P1
+: 662 2 14 De 
+: 664 8 17 fútbol, 
+: 672 2 12 te 
+: 674 7 14 podría 
+: 681 6 16 decir
+- 687
+: 687 4 0 Que, 
+: 690 2 12 al 
+: 692 5 14 final, 
+: 697 2 15 yo 
+: 699 2 14 le 
+: 701 6 0 apuesto 
+: 707 2 14 al 
+: 709 3 12 que 
+: 712 4 9 gana
+- 715
+DUO
+: 715 8 0 ¿Qué 
+: 723 4 2 va 
+: 727 2 4 a 
+: 729 6 4 ser 
+: 735 4 7 de 
+: 739 4 0 mí 
+: 742 16 2 contigo?
+- 758
+: 758 2 -8 De 
+: 760 9 -8 momento, 
+: 769 6 -8 llevo 
+: 775 2 -8 el 
+: 777 4 17 pelo 
+: 781 7 -6 suelto
+- 788
+: 788 7 0 Nada 
+: 795 4 0 va 
+: 798 2 0 a 
+: 800 12 15 sacarme 
+: 813 4 0 de 
+: 816 7 0 aquí
+- 823
+: 823 3 0 Tú, 
+: 827 10 0 contento, 
+: 836 6 14 fluyes 
+: 843 3 16 con 
+: 846 2 11 el 
+: 848 6 0 viento
+- 854
+: 854 36 -1 Nada 
+: 890 18 26 va 
+: 908 9 -1 a 
+: 917 71 -1 alejarte 
+: 988 18 27 de 
+: 1006 18 -1 mí
+- 1024
+: 1024 2 0 De 
+: 1026 9 0 momento, 
+: 1035 5 0 llevo 
+: 1040 2 0 el 
+: 1042 4 16 pelo 
+: 1047 6 0 suelto
+- 1053
+: 1053 7 0 Nada 
+: 1060 4 -3 va 
+: 1064 2 0 a 
+: 1066 13 0 sacarme 
+: 1078 4 0 de 
+: 1082 7 0 aquí
+- 1089
+: 1089 3 0 Tú, 
+: 1092 9 0 contento, 
+: 1102 6 0 fluyes 
+: 1108 3 0 con 
+: 1111 2 0 el 
+: 1113 6 0 viento
+- 1119
+: 1119 8 0 Nada 
+: 1127 4 0 va 
+: 1131 2 0 a 
+: 1133 16 -5 alejarte 
+: 1148 4 0 de 
+: 1152 4 16 mí
+- 1156
+: 1156 9 -3 Cuánta 
+: 1166 17 -3 fascinación 
+: 1183 8 -3 verte 
+: 1191 2 -3 a 
+: 1192 3 -3 un 
+: 1196 6 -3 lado 
+: 1202 3 -3 de 
+: 1205 3 0 la 
+: 1208 8 -3 cama, 
+: 1216 6 -3 cama
+- 1222
+: 1222 5 0 Una 
+: 1227 9 12 nueva 
+: 1236 14 0 canción, 
+: 1250 5 0 una 
+: 1256 9 -7 nueva 
+: 1264 18 0 madrugada, 
+: 1282 7 19 -ada
+- 1289
+: 1289 9 0 Cuánta 
+: 1298 17 0 fascinación 
+: 1315 8 0 verte 
+: 1323 2 7 a 
+: 1325 3 7 un 
+: 1328 6 27 lado 
+: 1334 3 5 de 
+: 1337 3 13 la 
+: 1340 8 11 cama, 
+: 1348 6 0 cama
+- 1354
+: 1354 4 0 Una 
+: 1358 7 0 nueva 
+: 1365 11 0 canción, 
+: 1376 4 -5 una 
+: 1380 7 0 nueva 
+: 1387 14 14 madrugada, 
+: 1401 6 12 -ada
+- 1406
+: 1406 65 0 Cuánta 
+: 1471 118 0 fascinación 
+: 1589 54 0 verte 
+: 1643 11 0 a 
+: 1654 22 0 un 
+: 1675 43 0 lado 
+: 1718 22 0 de 
+: 1740 22 0 la 
+: 1761 43 0 cama
+- 1804
+E
