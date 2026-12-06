@@ -1365,7 +1365,7 @@ export async function importCatalog() {
     catalog = await resp.json();
   } catch (e) {
     toast("No se pudo leer catalog.json", "error");
-    console.error(e);
+    console.error("Error reading catalog.json:", e);
     return [];
   }
 
@@ -1396,12 +1396,69 @@ export async function importCatalog() {
   const results = [];
   const songs = catalog.songs || [];
 
+  // Obtener canciones ya existentes en la biblioteca para evitar duplicados
+  let existingSongs = [];
+  try {
+    const { data: existing } = await supa.from("library").select('id, name, file_path').eq('type', 'karaoke');
+    if (existing && existing.length) {
+      existingSongs = existing;
+      console.log(`📚 Ya hay ${existing.length} canciones en la biblioteca, se evitarán duplicados`);
+    }
+  } catch (e) {
+    console.warn("No se pudieron verificar canciones existentes:", e);
+  }
+
+  // Función para verificar si canción ya existe (por file_path o file_url)
+  function cancionYaExiste(songId, filePath, fileUrl) {
+    // Buscar por file_path exacto
+    const porPath = existingSongs.find(s => s.file_path === filePath);
+    if (porPath) {
+      console.log(`   ⚠️ "${songId}" ya existe (por file_path: ${filePath})`);
+      return true;
+    }
+    // Buscar por file_url exacto
+    const porUrl = existingSongs.find(s => s.file_url === fileUrl);
+    if (porUrl) {
+      console.log(`   ⚠️ "${songId}" ya existe (por file_url)`);
+      return true;
+    }
+    // Buscar por ID en metadata
+    const porId = existingSongs.find(s => s.metadata && s.metadata.id === songId);
+    if (porId) {
+      console.log(`   ⚠️ "${songId}" ya existe (por metadata.id)`);
+      return true;
+    }
+    return false;
+  }
+
+  console.log("🔍 Importando", songs.length, "canciones del catálogo:");
+  songs.forEach((s, i) => {
+    console.log(`   ${i + 1}. "${s.title}" (${s.id}) -> folder: "${s.folder}"`);
+  });
+
+  // Contador para secuencia de render
+  const renderSeqBefore = window.libraryRenderSeq || 0;
+
   for (const song of songs) {
     const folder = song.folder;
     if (!folder) {
-      results.push({ success: false, error: `Canción sin folder: ${song.id}` });
+      results.push({ success: false, error: `Canción sin folder: ${song.id}`, title: song.title });
       continue;
     }
+
+    // PRIMER CHECK: Verificar que el archivo de audio existe
+    console.log(`\n📁 Verificando archivo de audio: karaoke-catalog/${folder}/audio.mp3`);
+    const audioCheckResp = await fetch(`karaoke-catalog/${folder}/audio.mp3`);
+    if (!audioCheckResp.ok) {
+      const errTxt = await audioCheckResp.text().catch(() => "Sin respuesta");
+      console.error(`❌ Archivo de audio NO encontrado o inaccesible:`);
+      console.error(`   URL: karaoke-catalog/${folder}/audio.mp3`);
+      console.error(`   Status: ${audioCheckResp.status}`);
+      console.error(`   Response: ${errTxt.substring(0, 200)}`);
+      results.push({ success: false, error: `Archivo de audio no encontrado: ${folder}/audio.mp3 (${audioCheckResp.status})`, title: song.title });
+      continue;
+    }
+    console.log(`✅ Archivo de audio encontrado y accesible`);
 
     const audioFile = `${folder}/audio.mp3`;
     const safeName = song.id.replace(/[^a-zA-Z0-9]/g, "_");
@@ -1425,19 +1482,29 @@ export async function importCatalog() {
         const errTxt = await fetchResp.text();
         results.push({ success: false, error: `R2 upload failed for ${song.title}: ${errTxt}` });
         console.error(`R2 upload error for ${song.title}:`, errTxt);
+        console.error(`   Upload URL: ${uploadUrl}`);
+        console.error(`   Audio fetch status: ${fetchResp.status}`);
         continue;
       }
 
       const uploadData = await fetchResp.json();
       if (!uploadData || !uploadData.fileUrl) {
         results.push({ success: false, error: `R2 upload no retornó fileUrl para ${song.title}` });
+        console.error(`❌ R2 upload sin fileUrl para ${song.title}`);
         continue;
       }
 
       const fileUrl = uploadData.fileUrl;
       console.log(`✅ ${song.title} subido a R2: ${fileUrl}`);
 
-      // 2. Insertar registro en Supabase library
+      // 2. Verificar si ya existe antes de insertar
+      if (cancionYaExiste(song.id, r2Key, fileUrl)) {
+        console.log(`   ⏭️ ${song.title} ya estaba en la biblioteca, se omite inserción`);
+        results.push({ success: true, id: null, title: song.title, skip: true });
+        continue;
+      }
+
+      // 3. Insertar registro en Supabase library
       try {
         // Normalizar nombre para la BD (quitar extensión si ya la tiene)
         let baseName = song.title;
@@ -1464,7 +1531,7 @@ export async function importCatalog() {
         const recordId = data?.[0]?.id;
         console.log(`✅ ${song.title} guardado en Supabase ID: ${recordId}`);
 
-        // 3. Marcar como listo para karaoke (opcional: verificar que los metadatos estén bien)
+        // 4. Marcar como listo para karaoke
         results.push({ success: true, id: recordId, title: song.title });
 
         // Pequeña pausa para no saturar la red seguidas
@@ -1483,21 +1550,62 @@ export async function importCatalog() {
 
   // Después de importar, invalidar cache y re-renderizar biblioteca
   try {
-    // Invalidar caches de biblioteca
+    // Invalidar caches de biblioteca (incrementar secuencia para forzar re-render)
     window.libraryRenderSeq = (window.libraryRenderSeq || 0) + 1;
+    const nuevoSeq = window.libraryRenderSeq;
     window.libraryCache = null;
     window.libraryListCache = null;
     window.libraryListPromise = null;
     window.libraryFetchSeq = (window.libraryFetchSeq || 0) + 1;
 
-    // Re-renderizar la biblioteca para que aparezcan los nuevos ítems
+    // Re-renderizar la biblioteca para que aparezcan los nuevos ítems (solo si la secuencia cambió)
     if (typeof renderLibrary === "function") {
-      renderLibrary("todos");
+      // Solo renderizar si no hay una sesión de render más reciente corriendo
+      if (window.libraryRenderSeq >= nuevoSeq) {
+        renderLibrary("todos");
+      }
     }
-    console.log("✅ Biblioteca re-renderizada después de importar catálogo");
+    console.log(`✅ Biblioteca re-renderizada (secuencia: ${window.libraryRenderSeq})`);
   } catch (renderErr) {
     console.error("Error re-renderizando biblioteca:", renderErr);
   }
+
+  // Resumen final
+  const successful = results.filter(r => r.success && !r.skip).length;
+  const total = songs.length;
+  const skipped = results.filter(r => r.skip).length;
+  console.log(`\n📊 Importación completada: ${successful}/${total} canción(es) nuevas importadas`);
+  if (skipped > 0) {
+    console.log(`   ${skipped} canción(es) ya estaban en la biblioteca (duplicados omitidos)`);
+  }
+  console.log("Resultados detallados:");
+  results.forEach(r => {
+    if (r.success && !r.skip) {
+      console.log(`   ✅ ${r.title} (ID: ${r.id})`);
+    } else if (r.skip) {
+      console.log(`   ⏭️ ${r.title} (ya existía)`);
+    } else {
+      console.log(`   ❌ ${r.title}: ${r.error}`);
+    }
+  });
+
+  // Mostrar toast resumen
+  let msg = "";
+  let type = "ok";
+  if (successful === total) {
+    msg = `${successful}/${total} canción(es) importada(s) correctamente`;
+    type = "success";
+  } else if (successful > 0) {
+    msg = `${successful}/${total} canción(es) importada(s)`;
+    type = "ok";
+  } else if (skipped === total) {
+    msg = "Todas las canciones ya estaban en la biblioteca";
+    type = "info";
+  } else {
+    msg = "No se pudieron importar las canciones";
+    type = "error";
+  }
+  if (total > 0) toast(msg, type);
 
   return results;
 }
