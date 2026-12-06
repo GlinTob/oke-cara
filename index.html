@@ -665,44 +665,5 @@
     <script type="module" src="supabase-config.js?v=3"></script>
     <script type="module" src="modules/worklets.js?v=5"></script>
     <script src="script.js?v=17" type="module"></script>
-    <script>
-      // Event listener para importar catálogo de canciones
-      document.addEventListener("DOMContentLoaded", () => {
-        const importCatalogBtn = document.getElementById("importCatalogBtn");
-        if (importCatalogBtn) {
-          importCatalogBtn.addEventListener("click", async () => {
-            try {
-              // Deshabilitar botón durante la importación
-              importCatalogBtn.disabled = true;
-              importCatalogBtn.textContent = "Importando...";
-              
-              // Ejecutar importación
-              const { importCatalog } = await import("./modules/biblioteca.js?v=4");
-              const results = await importCatalog();
-              
-              // Mostrar resultado
-              const successful = results.filter(r => r.success).length;
-              const total = results.length;
-              importCatalogBtn.textContent = `Importar catálogo de canciones`;
-              importCatalogBtn.disabled = false;
-              
-              if (successful > 0) {
-                toast(`${successful}/${total} canción(es) importada(s) correctamente`, "success");
-              } else if (total > 0) {
-                toast("No se pudieron importar las canciones", "error");
-              }
-            } catch (err) {
-              console.error("Error importing catalog:", err);
-              toast("Error al importar catálogo: " + err.message, "error");
-              const importCatalogBtn = document.getElementById("importCatalogBtn");
-              if (importCatalogBtn) {
-                importCatalogBtn.disabled = false;
-                importCatalogBtn.textContent = "Importar catálogo de canciones";
-              }
-            }
-          });
-        }
-      });
-    </script>
   </body>
 </html>
