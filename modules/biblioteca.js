@@ -1408,6 +1408,9 @@ export async function importCatalog() {
     console.warn("No se pudieron verificar canciones existentes:", e);
   }
 
+  // Construir set de IDs existentes para filtrado rápido
+  const existingMetadataIds = new Set(existingSongs.flatMap(s => s.metadata?.id || []));
+
   // Filtrar solo canciones nuevas antes de procesar (evita iterar sobre todas si ya estaban)
   const songsNuevas = songs.filter((song) => {
     // Cheque rápido: si ya hay un registro con ese metadata.id, es duplicado seguro
