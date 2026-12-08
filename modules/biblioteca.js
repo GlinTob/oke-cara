@@ -1520,6 +1520,22 @@ export async function importCatalog() {
         continue;
       }
 
+      // 3. IMPORTAR LETRA DESDE sync.txt DEL CATÁLOGO
+      let letrasImportadas = [];
+      const syncPath = `karaoke-catalog/${song.folder}/sync.txt`;
+      try {
+        const syncResp = await fetch(syncPath);
+        if (syncResp.ok) {
+          const syncText = await syncResp.text();
+          letrasImportadas = parsearSyncTxt(syncText);
+          console.log(`   📝 ${song.title}: ${letrasImportadas.length} segmentos de letra importados de sync.txt`);
+        } else {
+          console.log(`   ℹ️ ${song.title}: sync.txt no encontrado, se importará sin letras`);
+        }
+      } catch (syncErr) {
+        console.warn(`   ⚠️ ${song.title}: error leyendo sync.txt:`, syncErr);
+      }
+
       // 3. Insertar registro en Supabase library
       try {
         // Normalizar nombre para la BD (quitar extensión si ya la tiene)
@@ -1539,6 +1555,9 @@ export async function importCatalog() {
             id: song.id,
             folder: folder
           },
+          // Guardar la letra sincronizada importada desde el catálogo
+          lyrics: letrasImportadas.length > 0 ? letrasImportadas : [],
+          textoPlano: letrasImportadas.length > 0 ? letrasImportadas.map(s => s.text).join(" ") : "",
           date: new Date().toISOString()
         }).select();
 
@@ -1624,4 +1643,47 @@ export async function importCatalog() {
   if (total > 0) toast(msg, type);
 
   return results;
+}
+
+// Función para parsear el formato sync.txt del catálogo
+// Formato del archivo: : start_time end_time duration word
+// También soporta marcadores: P1, P2, DUO (para cambiar de cantante)
+function parsearSyncTxt(syncText) {
+  const lineas = syncText.split('\n');
+  const segments = [];
+  let currentPart = 'P1'; // Parte actual: P1, P2 o DUO
+  let lineNumber = 0;
+  
+  lineas.forEach((linea, index) => {
+    // Detectar marcadores de cantante: P1, P2, DUO
+    const partMarker = linea.match(/^\s*(P1|P2|DUO)\s*$/);
+    if (partMarker) {
+      currentPart = partMarker[1];
+      lineNumber = index + 1;
+      return;
+    }
+    
+    // Parsear líneas de palabras con formato: : start end duration word
+    const wordMatch = linea.match(/^\s*:\s+(\d+)\s+(\d+)\s+(\d+)\s+(.+)/);
+    if (wordMatch) {
+      const start = parseInt(wordMatch[1], 10);
+      const end = parseInt(wordMatch[2], 10);
+      const duration = parseInt(wordMatch[3], 10);
+      const text = wordMatch[4].trim();
+      
+      lineNumber = index + 1;
+      
+      segments.push({
+        id: segments.length + 1,
+        text: text,
+        start: start,
+        end: end,
+        duration: duration,
+        renglon: lineNumber,
+        parte: currentPart
+      });
+    }
+  });
+  
+  return segments;
 }
