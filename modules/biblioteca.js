@@ -1399,7 +1399,7 @@ export async function importCatalog() {
   // Obtener canciones ya existentes en la biblioteca para evitar duplicados
   let existingSongs = [];
   try {
-    const { data: existing } = await supa.from("library").select('id, name, file_path').eq('type', 'karaoke');
+    const { data: existing } = await supa.from("library").select('id, name, file_path, metadata').eq('type', 'karaoke');
     if (existing && existing.length) {
       existingSongs = existing;
       console.log(`📚 Ya hay ${existing.length} canciones en la biblioteca, se evitarán duplicados`);
@@ -1408,38 +1408,27 @@ export async function importCatalog() {
     console.warn("No se pudieron verificar canciones existentes:", e);
   }
 
-  // Función para verificar si canción ya existe (por file_path o file_url)
-  function cancionYaExiste(songId, filePath, fileUrl) {
-    // Buscar por file_path exacto
-    const porPath = existingSongs.find(s => s.file_path === filePath);
-    if (porPath) {
-      console.log(`   ⚠️ "${songId}" ya existe (por file_path: ${filePath})`);
-      return true;
+  // Filtrar solo canciones nuevas antes de procesar (evita iterar sobre todas si ya estaban)
+  const songsNuevas = songs.filter((song) => {
+    // Cheque rápido: si ya hay un registro con ese metadata.id, es duplicado seguro
+    if (existingMetadataIds.has(song.id)) {
+      console.log(`   ⏭️ "${song.title}" (${song.id}) ya está en la biblioteca (por metadata.id), se omite`);
+      return false;
     }
-    // Buscar por file_url exacto
-    const porUrl = existingSongs.find(s => s.file_url === fileUrl);
-    if (porUrl) {
-      console.log(`   ⚠️ "${songId}" ya existe (por file_url)`);
-      return true;
-    }
-    // Buscar por ID en metadata
-    const porId = existingSongs.find(s => s.metadata && s.metadata.id === songId);
-    if (porId) {
-      console.log(`   ⚠️ "${songId}" ya existe (por metadata.id)`);
-      return true;
-    }
-    return false;
-  }
+    // Si no hay metadata.id aún, podría ser un registro nuevo o vieja entrada sin ID;
+    // dejaremos que el loop interno con cancionYaExiste() decida al final.
+    return true;
+  });
 
-  console.log("🔍 Importando", songs.length, "canciones del catálogo:");
-  songs.forEach((s, i) => {
+  console.log("🔍 Importando", songsNuevas.length, "canciones NUEVAS del catálogo (de", songs.length, "totales):");
+  songsNuevas.forEach((s, i) => {
     console.log(`   ${i + 1}. "${s.title}" (${s.id}) -> folder: "${s.folder}"`);
   });
 
   // Contador para secuencia de render
   const renderSeqBefore = window.libraryRenderSeq || 0;
 
-  for (const song of songs) {
+  for (const song of songsNuevas) {
     const folder = song.folder;
     if (!folder) {
       results.push({ success: false, error: `Canción sin folder: ${song.id}`, title: song.title });
