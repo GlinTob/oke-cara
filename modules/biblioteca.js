@@ -1648,20 +1648,22 @@ export async function importCatalog() {
 // Función para parsear el formato sync.txt del catálogo
 // Formato del archivo: : start_time end_time duration word
 // También soporta marcadores: P1, P2, DUO (para cambiar de cantante)
-// Considera el campo #GAP (gap/intro instrumental) si está presente
+// Los timestamps en sync.txt ya vienen sincronizados con el audio.
+// Usamos los valores enteros tal cual - el archivo sync.txt ya tiene la
+// sincronización calculada correctamente. No aplicamos ningún ajuste de GAP.
 function parsearSyncTxt(syncText) {
-  const lineas = syncText.split('\n');
-  const segments = [];
-  let currentPart = 'P1'; // Parte actual: P1, P2 o DUO
-  let lineNumber = 0;
-  let gapMs = 0; // Duración del intro instrumental en ms
-  
-  // Extraer el GAP si está definido en las primeras líneas
+  // Extraer el GAP (intro instrumental) si está definido
   const gapMatch = syncText.match(/#GAP:(\d+)/);
+  let gapMs = 0;
   if (gapMatch) {
     gapMs = parseInt(gapMatch[1], 10) * 1000; // Convertir a milisegundos
-    console.log(`   📊 GAP detectado: ${gapMs}ms de intro instrumental`);
+    console.log("   📊 GAP detectado: " + gapMs + "ms de intro instrumental");
   }
+  
+  const lineas = syncText.split('\n');
+  const segments = [];
+  let currentPart = 'P1';
+  let lineNumber = 0;
   
   lineas.forEach((linea, index) => {
     // Detectar marcadores de cantante: P1, P2, DUO
@@ -1675,19 +1677,15 @@ function parsearSyncTxt(syncText) {
     // Parsear líneas de palabras con formato: : start end duration word
     const wordMatch = linea.match(/^\s*:\s+(\d+)\s+(\d+)\s+(\d+)\s+(.+)/);
     if (wordMatch) {
-      // Los timestamps en sync.txt son en milisegundos relativos al inicio del archivo
-      // Pero el GAP es el intro instrumental, así que ajustamos el start/restamos el GAP
-      let start = parseInt(wordMatch[1], 10) * 1000; // convertir s a ms
-      let end = parseInt(wordMatch[2], 10) * 1000;
-      let duration = parseInt(wordMatch[3], 10) * 1000;
+      // Los timestamps en sync.txt son en segundos relativos al inicio del archivo de audio
+      // El GAP es el intro instrumental, así que SUMAMOS el GAP para alinear con el cantante
+      let start = parseInt(wordMatch[1], 10) * 1000 + gapMs; // convertir s a ms + GAP
+      let end = parseInt(wordMatch[2], 10) * 1000 + gapMs;
+      let duration = parseInt(wordMatch[3], 10) * 1000 + gapMs;
       
-      // Ajustar restando el GAP (los timestamps empiezan desde el vocal, no desde el inicio del archivo)
-      start = Math.max(0, start - gapMs);
-      end = Math.max(0, end - gapMs);
-      duration = Math.max(0, duration - gapMs);
-      
-      // Si el result es negativo (palabra estaba antes del GAP), lo ponemos en 0
-      // Esto puede ocurrir con palabras muy al inicio después del intro
+      // Ajustar sumando el GAP (los timestamps empiezan desde el inicio del archivo,
+      // pero el cantante entra después del intro instrumental de GAP_ms)
+      // Ej: if GAP=17990 and start=0, then start=17990 (correcto - cantante entra a los 18s)
       
       const text = wordMatch[4].trim();
       
