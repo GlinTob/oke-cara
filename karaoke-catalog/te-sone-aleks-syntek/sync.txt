@@ -7,7 +7,7 @@
 #COVER:Aleks Syntek - Te soñé.jpg
 #VIDEO:Aleks Syntek - Te soñé.avi
 #VIDEOGAP:0,8
-#BPM:259,96
+#BPM:120
 #GAP:24927
 : 0 7 12 Te
 : 8 4 14  so
