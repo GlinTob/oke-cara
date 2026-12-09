@@ -1556,6 +1556,10 @@ export async function importCatalog() {
       continue;
     }
 
+    // gapOffsetMs se declara aquí (fuera del try del sync.txt) para que esté
+    // disponible al insertar en Supabase aunque no haya sync.txt.
+    let gapOffsetMs = 0;
+
     // PRIMER CHECK: Verificar que el archivo de audio existe
     console.log(`\n📁 Verificando archivo de audio: karaoke-catalog/${folder}/audio.mp3`);
     const audioCheckResp = await fetch(`karaoke-catalog/${folder}/audio.mp3`);
@@ -1642,7 +1646,7 @@ export async function importCatalog() {
           const parseado = parsearSyncTxt(syncTexto);
           lyricsSegments = parseado.segmentos;
           textoPlano = parseado.textoPlano;
-          const gapOffsetMs = parseado.gapOffsetMs || 0;
+          gapOffsetMs = parseado.gapOffsetMs || 0;
           console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt (GAP ${gapOffsetMs} ms)`);
         } else {
           console.warn(`⚠️ ${song.title}: no se encontró sync.txt (estado ${syncResp.status})`);
