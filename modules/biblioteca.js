@@ -1337,11 +1337,101 @@ export function clearUploadSelection() {
 }
 
 /**
+ * Parsea un archivo sync.txt (formato UltraStar) a segmentos de letra con tiempos.
+ * 
+ * Formato esperado:
+ *   # comentarios (se ignoran)
+ *   P1 / P2 / DUO  → cambia la parte cantante actual
+ *   : start dur pitch palabra  → palabra (tiempos en décimas de segundo)
+ *   - tiempoFin                → separador de línea/renglón
+ *   E                          → fin de archivo
+ * 
+ * Devuelve { segmentos, textoPlano } donde segmentos es un array compatible
+ * con el campo `lyrics` de la tabla library (cada segmento tiene start, end,
+ * text, parte, renglon y words[] con start/end/midi/parte).
+ */
+function parsearSyncTxt(texto) {
+  const lineas = texto.split(/\r\n|\r|\n/);
+  const segmentos = [];
+  let palabrasLinea = [];
+  let parteActual = "DUO";
+  let renglon = 0;
+  let textoLinea = "";
+
+  function finalizarLinea() {
+    if (palabrasLinea.length > 0) {
+      renglon++;
+      const primero = palabrasLinea[0];
+      const ultimo = palabrasLinea[palabrasLinea.length - 1];
+      segmentos.push({
+        parte: parteActual,
+        start: primero.start,
+        end: ultimo.end,
+        text: textoLinea.trim(),
+        renglon: renglon,
+        words: palabrasLinea.map((w, i) => ({
+          ...w,
+          id: renglon * 1000 + i,
+          renglon: renglon
+        }))
+      });
+    }
+    palabrasLinea = [];
+    textoLinea = "";
+  }
+
+  for (const lineaRaw of lineas) {
+    const linea = lineaRaw.trim();
+    if (!linea) continue;
+    if (linea.startsWith("#")) continue; // comentarios / metadatos
+    if (linea === "E") {
+      finalizarLinea();
+      break;
+    }
+    if (linea === "P1" || linea === "P2" || linea === "DUO") {
+      finalizarLinea();
+      parteActual = linea;
+      continue;
+    }
+    if (linea.startsWith("-")) {
+      // separador de línea: cierra el renglón actual
+      finalizarLinea();
+      continue;
+    }
+    if (linea.startsWith(":")) {
+      // : start dur pitch palabra
+      const partes = linea.slice(1).trim().split(/\s+/);
+      const startDec = Number(partes[0]) || 0;
+      const durDec = Number(partes[1]) || 0;
+      const pitch = Number(partes[2]) || 0;
+      const textoPalabra = partes.slice(3).join(" ").trim();
+      const start = startDec / 10;
+      const end = (startDec + durDec) / 10;
+      const midi = pitch > 0 ? pitch : null;
+      palabrasLinea.push({
+        word: textoPalabra,
+        start: start,
+        end: end,
+        midi: midi,
+        parte: parteActual
+      });
+      textoLinea += textoPalabra + " ";
+    }
+  }
+  finalizarLinea();
+
+  const textoPlano = segmentos.map((s) => s.text).join("\n");
+  return { segmentos, textoPlano };
+}
+
+/**
  * Importa las canciones del catálogo integrado al catálogo/karaoke-catalog/
  * en la biblioteca de Supabase + Cloudflare R2.
  * 
  * Este módulo lee catalog.json y los archivos de audio (.mp3) de cada canción,
  * los sube a Cloudflare R2 y crea registros en la tabla `library` de Supabase.
+ * También lee el sync.txt de cada canción, lo sube a R2 y guarda la letra
+ * sincronizada (lyrics + textoPlano) en Supabase.
  * Después, las canciones aparecen en la pestaña Biblioteca y pueden seleccionarse
  * en la vista Karaoke.
  * 
@@ -1497,6 +1587,49 @@ export async function importCatalog() {
       const fileUrl = uploadData.fileUrl;
       console.log(`✅ ${song.title} subido a R2: ${fileUrl}`);
 
+      // Leer y subir sync.txt (letra sincronizada)
+      let syncFileUrl = null;
+      let syncFilePath = null;
+      let lyricsSegments = [];
+      let textoPlano = "";
+      try {
+        const syncResp = await fetch(`karaoke-catalog/${folder}/sync.txt`);
+        if (syncResp.ok) {
+          const syncTexto = await syncResp.text();
+          const syncKey = `sync_${folder}/sync.txt`;
+          const syncUploadResp = await fetch(
+            `${r2BaseUrl}/api/upload?fileName=${encodeURIComponent(syncKey)}&mimeType=${encodeURIComponent("text/plain")}`,
+            {
+              method: "POST",
+              body: await (async () => {
+                const enc = new TextEncoder();
+                return enc.encode(syncTexto).buffer;
+              })()
+            }
+          );
+          if (syncUploadResp.ok) {
+            const syncData = await syncUploadResp.json();
+            if (syncData && syncData.fileUrl) {
+              syncFileUrl = syncData.fileUrl;
+              syncFilePath = syncKey;
+              console.log(`✅ ${song.title} sync subido a R2: ${syncFileUrl}`);
+            }
+          } else {
+            const errTxt = await syncUploadResp.text().catch(() => "Sin respuesta");
+            console.warn(`⚠️ ${song.title}: error subiendo sync.txt a R2: ${errTxt}`);
+          }
+          // Parsear sincronización
+          const parseado = parsearSyncTxt(syncTexto);
+          lyricsSegments = parseado.segmentos;
+          textoPlano = parseado.textoPlano;
+          console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt`);
+        } else {
+          console.warn(`⚠️ ${song.title}: no se encontró sync.txt (estado ${syncResp.status})`);
+        }
+      } catch (syncErr) {
+        console.warn(`⚠️ ${song.title}: error leyendo sync.txt:`, syncErr);
+      }
+
       // 2. Verificar si ya existe antes de insertar
       if (cancionYaExiste(song.id, r2Key, fileUrl)) {
         console.log(`   ⏭️ ${song.title} ya estaba en la biblioteca, se omite inserción`);
@@ -1506,8 +1639,8 @@ export async function importCatalog() {
 
       // 3. Insertar registro en Supabase library
       try {
-        // Normalizar nombre para la BD (quitar extensión si ya la tiene)
-        let baseName = song.title;
+        // Normalizar nombre para la BD: "Título - Artista"
+        let baseName = `${song.title} - ${song.artist}`;
         if (baseName.toLowerCase().endsWith(".mp3")) {
           baseName = baseName.substring(0, baseName.length - 4);
         }
@@ -1518,10 +1651,15 @@ export async function importCatalog() {
           file_url: fileUrl,
           file_path: r2Key,
           isSincronizada: true, // catálogo pre-sincronizado
+          tapModeStyle: "linea",
+          lyrics: lyricsSegments,
+          textoPlano: textoPlano,
           metadata: {
             artist: song.artist,
             id: song.id,
-            folder: folder
+            folder: folder,
+            syncFileUrl: syncFileUrl,
+            syncFilePath: syncFilePath
           },
           date: new Date().toISOString()
         }).select();
