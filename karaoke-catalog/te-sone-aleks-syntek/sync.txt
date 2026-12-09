@@ -1,5 +1,6 @@
 #TITLE:Te soñé
 #ARTIST:Aleks Syntek
+#MP3:Te Soñé - Aleks Syntek.mp3
 #BPM:120
 #GAP:24927
 : 0 7 12 Te
