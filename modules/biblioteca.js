@@ -1648,11 +1648,20 @@ export async function importCatalog() {
 // Función para parsear el formato sync.txt del catálogo
 // Formato del archivo: : start_time end_time duration word
 // También soporta marcadores: P1, P2, DUO (para cambiar de cantante)
+// Considera el campo #GAP (gap/intro instrumental) si está presente
 function parsearSyncTxt(syncText) {
   const lineas = syncText.split('\n');
   const segments = [];
   let currentPart = 'P1'; // Parte actual: P1, P2 o DUO
   let lineNumber = 0;
+  let gapMs = 0; // Duración del intro instrumental en ms
+  
+  // Extraer el GAP si está definido en las primeras líneas
+  const gapMatch = syncText.match(/#GAP:(\d+)/);
+  if (gapMatch) {
+    gapMs = parseInt(gapMatch[1], 10) * 1000; // Convertir a milisegundos
+    console.log(`   📊 GAP detectado: ${gapMs}ms de intro instrumental`);
+  }
   
   lineas.forEach((linea, index) => {
     // Detectar marcadores de cantante: P1, P2, DUO
@@ -1666,9 +1675,20 @@ function parsearSyncTxt(syncText) {
     // Parsear líneas de palabras con formato: : start end duration word
     const wordMatch = linea.match(/^\s*:\s+(\d+)\s+(\d+)\s+(\d+)\s+(.+)/);
     if (wordMatch) {
-      const start = parseInt(wordMatch[1], 10);
-      const end = parseInt(wordMatch[2], 10);
-      const duration = parseInt(wordMatch[3], 10);
+      // Los timestamps en sync.txt son en milisegundos relativos al inicio del archivo
+      // Pero el GAP es el intro instrumental, así que ajustamos el start/restamos el GAP
+      let start = parseInt(wordMatch[1], 10) * 1000; // convertir s a ms
+      let end = parseInt(wordMatch[2], 10) * 1000;
+      let duration = parseInt(wordMatch[3], 10) * 1000;
+      
+      // Ajustar restando el GAP (los timestamps empiezan desde el vocal, no desde el inicio del archivo)
+      start = Math.max(0, start - gapMs);
+      end = Math.max(0, end - gapMs);
+      duration = Math.max(0, duration - gapMs);
+      
+      // Si el result es negativo (palabra estaba antes del GAP), lo ponemos en 0
+      // Esto puede ocurrir con palabras muy al inicio después del intro
+      
       const text = wordMatch[4].trim();
       
       lineNumber = index + 1;
