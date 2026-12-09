@@ -1357,6 +1357,15 @@ function parsearSyncTxt(texto) {
   let parteActual = "DUO";
   let renglon = 0;
   let textoLinea = "";
+  // #GAP viene en milisegundos (UltraStar): es la intro instrumental antes
+  // de que empiece la voz. Se suma a todos los tiempos para que las letras
+  // no empiecen en t=0 sino cuando realmente comienza el canto.
+  let gapOffsetMs = 0;
+  let gapOffsetS = 0;
+
+  function aplicarGap(tiempoS) {
+    return tiempoS + gapOffsetS;
+  }
 
   function finalizarLinea() {
     if (palabrasLinea.length > 0) {
@@ -1365,12 +1374,14 @@ function parsearSyncTxt(texto) {
       const ultimo = palabrasLinea[palabrasLinea.length - 1];
       segmentos.push({
         parte: parteActual,
-        start: primero.start,
-        end: ultimo.end,
+        start: aplicarGap(primero.start),
+        end: aplicarGap(ultimo.end),
         text: textoLinea.trim(),
         renglon: renglon,
         words: palabrasLinea.map((w, i) => ({
           ...w,
+          start: aplicarGap(w.start),
+          end: aplicarGap(w.end),
           id: renglon * 1000 + i,
           renglon: renglon
         }))
@@ -1383,7 +1394,16 @@ function parsearSyncTxt(texto) {
   for (const lineaRaw of lineas) {
     const linea = lineaRaw.trim();
     if (!linea) continue;
-    if (linea.startsWith("#")) continue; // comentarios / metadatos
+    if (linea.startsWith("#")) {
+      // Leer #GAP: valor en milisegundos (p.ej. #GAP:17990 = 17.99 s)
+      const gapMatch = linea.match(/^#GAP:\s*(\d+)/i);
+      if (gapMatch) {
+        gapOffsetMs = Number(gapMatch[1]) || 0;
+        gapOffsetS = gapOffsetMs / 1000;
+        console.log(`🎵 GAP detectado: ${gapOffsetMs} ms = ${gapOffsetS.toFixed(2)} s`);
+      }
+      continue;
+    }
     if (linea === "E") {
       finalizarLinea();
       break;
@@ -1399,7 +1419,7 @@ function parsearSyncTxt(texto) {
       continue;
     }
     if (linea.startsWith(":")) {
-      // : start dur pitch palabra
+      // : start dur pitch palabra (tiempos en décimas de segundo)
       const partes = linea.slice(1).trim().split(/\s+/);
       const startDec = Number(partes[0]) || 0;
       const durDec = Number(partes[1]) || 0;
@@ -1421,7 +1441,7 @@ function parsearSyncTxt(texto) {
   finalizarLinea();
 
   const textoPlano = segmentos.map((s) => s.text).join("\n");
-  return { segmentos, textoPlano };
+  return { segmentos, textoPlano, gapOffsetMs };
 }
 
 /**
@@ -1618,11 +1638,12 @@ export async function importCatalog() {
             const errTxt = await syncUploadResp.text().catch(() => "Sin respuesta");
             console.warn(`⚠️ ${song.title}: error subiendo sync.txt a R2: ${errTxt}`);
           }
-          // Parsear sincronización
+          // Parsear sincronización (incluye GAP offset de la intro)
           const parseado = parsearSyncTxt(syncTexto);
           lyricsSegments = parseado.segmentos;
           textoPlano = parseado.textoPlano;
-          console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt`);
+          const gapOffsetMs = parseado.gapOffsetMs || 0;
+          console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt (GAP ${gapOffsetMs} ms)`);
         } else {
           console.warn(`⚠️ ${song.title}: no se encontró sync.txt (estado ${syncResp.status})`);
         }
@@ -1659,7 +1680,8 @@ export async function importCatalog() {
             id: song.id,
             folder: folder,
             syncFileUrl: syncFileUrl,
-            syncFilePath: syncFilePath
+            syncFilePath: syncFilePath,
+            gapOffsetMs: gapOffsetMs
           },
           date: new Date().toISOString()
         }).select();
