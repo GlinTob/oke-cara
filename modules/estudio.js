@@ -59,7 +59,7 @@ let tapSyncModeType = "linea";
 // E7: fuente explícita de audio para la sesión de taps ("auto" | "voz" | "pista").
 let tapSyncSource = "auto";
 
-// Clave para persistencia en sessionStorage (no se pierde al recargar la pestaña)
+// Clave para persistencia en localStorage (no se pierde al recargar la pestaña)
 const TAP_STORAGE_KEY = "karaokeTrain_tapSync";
 
 // ====================================================================
@@ -421,6 +421,29 @@ export function deshacerUltimoTap() {
   console.log(`↩️ [estudio.js] Tap deshecho. Índice actual: ${tapSyncCurrentIndex}`);
 }
 
+// Valida y corrige los tiempos del tap-sync activo usando el validador centralizado
+// (`validarYCorregirTiempos`) y devuelve los starts corregidos junto con los problemas.
+// Se usa tras editar manualmente el tiempo de una palabra (propuesta #4 del plan) para que
+// el set completo de tiempos no quede con orden desordenado, solapamientos o inválidos.
+// Retorna `{ starts, problemas }`: `starts` contiene los tiempos corregidos por palabra/tap
+// (en el mismo orden) y `problemas` el detalle de lo detectado.
+function validarYCorregirTiemposDelTapSync() {
+  const lines = Array.isArray(tapSyncLines) ? tapSyncLines : [];
+  const timestamps = Array.isArray(tapSyncTimestamps) ? tapSyncTimestamps : [];
+  const palabras = [];
+  const total = Math.max(lines.length, timestamps.length);
+  for (let i = 0; i < total; i++) {
+    const start = Number(timestamps[i]) || 0;
+    const text = String(lines[i] ?? "").trim() || `Palabra ${i + 1}`;
+    palabras.push({ id: i + 1, text, word: text, start, end: start + 0.3 });
+  }
+  const validacion = validarYCorregirTiempos(palabras) || { words: [], problemas: [] };
+  const porId = new Map(validacion.words.map((w) => [w.id, Number(w.start ?? 0)]));
+  const starts = palabras.map((w) => Number(porId.get(w.id) ?? w.start ?? 0));
+  const problemas = Array.isArray(validacion.problemas) ? validacion.problemas : [];
+  return { starts, problemas };
+}
+
 // Edita manualmente el tiempo de una palabra específica en el tap-sync activo
 export function editarTiempoPalabraTap(indexPalabra, nuevoStart) {
   // Usar la clase TapSyncManager si está disponible
@@ -443,7 +466,35 @@ export function editarTiempoPalabraTap(indexPalabra, nuevoStart) {
     return;
   }
 
+  // Validación: nuevo tiempo debe estar comprendido entre la palabra anterior
+  // (indexPalabra - 1) y la palabra siguiente (indexPalabra + 1) para evitar solapamientos.
+  if (indexPalabra > 0 && nuevoTiempo < tapSyncTimestamps[indexPalabra - 1]) {
+    toast(`⚠️ El tiempo de la palabra ${indexPalabra + 1} no puede ser menor al de la palabra anterior (${tapSyncTimestamps[indexPalabra - 1].toFixed(2)}s).`, "warn");
+    return;
+  }
+  if (indexPalabra < tapSyncTimestamps.length - 1 && nuevoTiempo > tapSyncTimestamps[indexPalabra + 1]) {
+    toast(`⚠️ El tiempo de la palabra ${indexPalabra + 1} no puede ser mayor al de la palabra siguiente (${tapSyncTimestamps[indexPalabra + 1].toFixed(2)}s).`, "warn");
+    return;
+  }
+
   tapSyncTimestamps[indexPalabra] = nuevoTiempo;
+
+  // Propuesta #4: tras la edición manual, validar el set completo de tiempos con el
+  // validador centralizado (`validarYCorregirTiempos`) y aplicar las correcciones detectadas
+  // para evitar timestamps desordenados, solapamientos o tiempos inválidos en el tap-sync.
+  const resultadoValidacion = validarYCorregirTiemposDelTapSync();
+  const startsValidados = resultadoValidacion.starts;
+  const problemasTiempo = resultadoValidacion.problemas;
+  if (Array.isArray(problemasTiempo) && problemasTiempo.length > 0) {
+    problemasTiempo.forEach((p) => {
+      console.warn(`⚠️ [estudio.js] Problema de tiempo en tap-sync: ${p.palabra}: ${p.problema} → ${p.sugerencia}`);
+    });
+    startsValidados.forEach((s, i) => {
+      if (i < tapSyncTimestamps.length) tapSyncTimestamps[i] = Number(s);
+    });
+    toast(`⚠️ Se corrigieron ${problemasTiempo.length} problema(s) de tiempo en el tap-sync.`, "warn");
+  }
+
   updateTapSyncDisplay();
   persistirTapSync();
   toast(`✅ Tiempo de palabra ${indexPalabra + 1} actualizado a ${nuevoTiempo.toFixed(2)}s`, "ok", 3000);
@@ -1310,59 +1361,337 @@ async function detectWordMidi(audioController, slice, sampleRate) {
 }
 
 /**
- * Busca el tramo realmente cantado de una línea dentro de [lineStart, lineEnd].
+ * Analiza una línea cantada y devuelve, en un único punto, el tramo realmente
+ * cantado y la segmentación por palabras.
+ *
  * En modo línea el usuario solo marca el inicio de cada línea: el hueco hasta
  * el siguiente tap (silencio, instrumental, outro) se repartía entre las
- * palabras y el análisis de pitch acababa mirando la palabra vecina o el vacío.
+ * palabras y el análisis de pitch acababa mirando la palabra vecina o el
+ * vacío. Antes esta lógica estaba duplicada en tres sitios (conversión
+ * línea→palabra, conversión de karaokes existentes y retime de líneas), cada
+ * uno con sus propios frames RMS y sus propios umbrales.
+ *
+ * Pasos:
+ *  1. Tramo cantado: frames de 2048 samples (hop 1024) con umbral robusto
+ *     (percentil 90 de los RMS, `max(0.004, referencia * 0.03)`) y un margen
+ *     de -80 ms al inicio / +120 ms al final.
+ *  2. Valles de energía: frames de 512 samples (hop 256) dentro del tramo
+ *     cantado; los bloques de frames por debajo de `max(0.002, maxRms * 0.30)`
+ *     son silencios y cada uno es un candidato a corte entre palabras.
+ *  3. Reparto: se eligen (palabras - 1) cortes por programación dinámica,
+ *     respetando el orden temporal del canto y una duración mínima por
+ *     palabra, y se asigna cada palabra al segmento resultante.
+ *
+ * Devuelve `{ span, palabras }`:
+ *  - `span`: `{ start, end }` en segundos con el tramo cantado, o `null` si no
+ *    se detecta voz en la línea.
+ *  - `palabras`: objetos `{ text, word, renglon, parte, start, end }`. Si
+ *    `palabrasLinea` llega vacío, `palabras` queda vacío y solo es útil el
+ *    `span`.
  */
-function findLineVoicedSpan(monoData, sampleRate, lineStart, lineEnd) {
-  const startSample = Math.max(0, Math.floor(lineStart * sampleRate));
-  const endSample = Math.min(monoData.length, Math.floor(lineEnd * sampleRate));
-  const frameSize = 2048;
-  const hop = 1024;
+function segmentarLineaPorValles(monoData, sampleRate, startLine, endLine, palabrasLinea = [], renglonNum = 1, parte = "P1") {
+  const items = (Array.isArray(palabrasLinea) ? palabrasLinea : [])
+    .map((w) => {
+      if (typeof w === "string") return { text: w, word: w };
+      const text = w?.text || w?.word || "";
+      return { text, word: w?.word || w?.text || "" };
+    })
+    .filter((it) => it.text);
 
-  if (endSample - startSample < frameSize) return null;
+  // --- 1. Tramo realmente cantado ---
+  const lineStartSample = Math.max(0, Math.floor(startLine * sampleRate));
+  const lineEndSample = Math.min(monoData.length, Math.floor(endLine * sampleRate));
+  const voiceFrameSize = 2048;
+  const voiceHop = 1024;
 
-  const frames = [];
-  let maxRms = 0;
+  let span = null;
 
+  if (lineEndSample - lineStartSample >= voiceFrameSize) {
+    const frames = [];
+    let maxRms = 0;
+
+    for (let offset = lineStartSample; offset + voiceFrameSize <= lineEndSample; offset += voiceHop) {
+      let sum = 0;
+      for (let i = 0; i < voiceFrameSize; i++) {
+        const v = monoData[offset + i];
+        if (Number.isFinite(v)) sum += v * v;
+      }
+      const rms = Math.sqrt(sum / voiceFrameSize);
+      frames.push({ offset, rms });
+      if (rms > maxRms) maxRms = rms;
+    }
+
+    if (frames.length && maxRms > 0) {
+      // Referencia robusta: percentil 90 en vez del pico absoluto, para que un
+      // golpe de consonante (p/t/k) no eleve el umbral y borre las vocales.
+      const sortedRms = frames.map((f) => f.rms).sort((a, b) => a - b);
+      const referenceRms = sortedRms[Math.floor(sortedRms.length * 0.9)] || maxRms;
+
+      // Umbral relativo a la referencia (-30 dB aprox.), con un piso absoluto
+      // para no confundir el ruido de fondo con voz.
+      const threshold = Math.max(0.004, referenceRms * 0.03);
+      let first = null;
+      let last = null;
+
+      for (const frame of frames) {
+        if (frame.rms < threshold) continue;
+        if (!first) first = frame;
+        last = frame;
+      }
+
+      if (first && last) {
+        span = {
+          start: Math.max(startLine, first.offset / sampleRate - 0.08),
+          end: Math.min(endLine, (last.offset + voiceFrameSize) / sampleRate + 0.12)
+        };
+      }
+    }
+  }
+
+  const spanStart = span ? span.start : startLine;
+  const spanEnd = span ? span.end : endLine;
+  const spanDuration = spanEnd - spanStart;
+
+  if (!items.length) return { span, palabras: [] };
+
+  // Convierte los segmentos (en segundos) en palabras con los metadatos de la
+  // línea. Nunca se invierten los tiempos ni se invade el segmento siguiente.
+  const construirPalabras = (segmentos) => items.map((it, idx) => {
+    const seg = segmentos[idx] || { start: spanStart, end: spanEnd };
+    const siguiente = segmentos[idx + 1];
+    let start = Number.isFinite(seg.start) ? seg.start : spanStart;
+    let end = Number.isFinite(seg.end) ? seg.end : spanEnd;
+    if (end < start) end = start;
+
+    // Duración mínima visible, sin pasar del comienzo de la palabra siguiente.
+    const minEnd = Math.min(start + 0.05, siguiente ? siguiente.start : Infinity);
+    if (end < minEnd) end = minEnd;
+    if (end < start) end = start;
+
+    return {
+      text: it.text,
+      word: it.word,
+      renglon: renglonNum,
+      parte,
+      start,
+      end
+    };
+  });
+
+  // Respaldo: reparto proporcional a la longitud del texto.
+  const repartoProporcional = (desde, duracionTotal) => {
+    const totalChars = items.reduce((acc, it) => acc + Math.max(1, it.text.length), 0) || items.length;
+    let cursor = desde;
+    return items.map((it) => {
+      const peso = Math.max(1, it.text.length) / totalChars;
+      const dur = Math.max(0.15, duracionTotal * peso);
+      const seg = { start: cursor, end: cursor + dur };
+      cursor += dur;
+      return seg;
+    });
+  };
+
+  if (spanDuration <= 0.1) {
+    // Sin voz detectable: repartir uniformemente
+    return { span, palabras: construirPalabras(repartoProporcional(startLine, spanDuration)) };
+  }
+
+  // --- 2. Valles de energía dentro del tramo cantado ---
+  const startSample = Math.max(0, Math.floor(spanStart * sampleRate));
+  const endSample = Math.min(monoData.length, Math.floor(spanEnd * sampleRate));
+  const frameSize = 512; // ~11.6 ms a 44.1 kHz
+  const hop = 256;
+
+  const rmsFrames = [];
   for (let offset = startSample; offset + frameSize <= endSample; offset += hop) {
     let sum = 0;
-    for (let i = 0; i < frameSize; i++) {
-      const v = monoData[offset + i];
+    for (let j = 0; j < frameSize; j++) {
+      const v = monoData[offset + j];
       if (Number.isFinite(v)) sum += v * v;
     }
-    const rms = Math.sqrt(sum / frameSize);
-    frames.push({ offset, rms });
-    if (rms > maxRms) maxRms = rms;
+    rmsFrames.push({ offset, rms: Math.sqrt(sum / frameSize) });
   }
 
-  if (!frames.length || maxRms <= 0) return null;
-
-  // Referencia robusta: percentil 90 en vez del pico absoluto, para que un
-  // golpe de consonante (p/t/k) no eleve el umbral y borre las vocales.
-  const sortedRms = frames.map(f => f.rms).sort((a, b) => a - b);
-  const referenceRms = sortedRms[Math.floor(sortedRms.length * 0.9)] || maxRms;
-
-  // Umbral relativo a la referencia (-30 dB aprox.), con un piso absoluto para
-  // no confundir el ruido de fondo con voz.
-  const threshold = Math.max(0.004, referenceRms * 0.03);
-  let first = null;
-  let last = null;
-
-  for (const frame of frames) {
-    if (frame.rms < threshold) continue;
-    if (!first) first = frame;
-    last = frame;
+  if (!rmsFrames.length) {
+    return { span, palabras: construirPalabras(repartoProporcional(spanStart, spanDuration)) };
   }
 
-  if (!first || !last) return null;
+  let maxRms = 0;
+  for (const frame of rmsFrames) {
+    if (frame.rms > maxRms) maxRms = frame.rms;
+  }
 
-  return {
-    start: Math.max(lineStart, first.offset / sampleRate - 0.08),
-    end: Math.min(lineEnd, (last.offset + frameSize) / sampleRate + 0.12)
+  // Umbral relativo (30 % del RMS máximo del tramo)
+  const threshold = Math.max(0.002, maxRms * 0.30);
+
+  // Regiones de silencio: bloques de frames por debajo del umbral. Cada
+  // región es un candidato a corte entre palabras. Se detectan los bloques
+  // completos (y no mínimos sueltos) porque dentro de un silencio el ruido
+  // genera decenas de mínimos y elegirlos al azar descuadraba las palabras.
+  const regiones = [];
+  let inicioRegion = -1;
+  for (let f = 0; f < rmsFrames.length; f++) {
+    const silencioso = rmsFrames[f].rms < threshold;
+    if (silencioso && inicioRegion < 0) inicioRegion = f;
+    if (!silencioso && inicioRegion >= 0) {
+      regiones.push({
+        desde: rmsFrames[inicioRegion].offset,
+        hasta: rmsFrames[f - 1].offset,
+        ini: inicioRegion,
+        fin: f - 1
+      });
+      inicioRegion = -1;
+    }
+  }
+  if (inicioRegion >= 0) {
+    regiones.push({
+      desde: rmsFrames[inicioRegion].offset,
+      hasta: rmsFrames[rmsFrames.length - 1].offset,
+      ini: inicioRegion,
+      fin: rmsFrames.length - 1
+    });
+  }
+
+  // Cada región se puntúa por duración y limpieza: un buen corte es un
+  // silencio largo y sin voz. El punto de corte es el frame más silencioso.
+  // Las regiones demasiado cortas son ruido, no cortes entre palabras.
+  const minRegionSamples = sampleRate * 0.02;
+  const regionesUtiles = regiones.filter((r) => r.hasta - r.desde >= minRegionSamples);
+
+  let candidatos = regionesUtiles.map((r) => {
+    let idxMin = r.ini;
+    let suma = 0;
+    for (let f = r.ini; f <= r.fin; f++) {
+      suma += rmsFrames[f].rms;
+      if (rmsFrames[f].rms < rmsFrames[idxMin].rms) idxMin = f;
+    }
+    const media = suma / (r.fin - r.ini + 1);
+    const duracion = (r.hasta - r.desde) / sampleRate;
+    return {
+      desde: r.desde,
+      hasta: r.hasta,
+      punto: rmsFrames[idxMin].offset,
+      score: duracion * (1 - Math.min(1, media / (maxRms || 1)))
+    };
+  });
+
+  if (candidatos.length > 600) {
+    // Techo de seguridad: con audio muy ruidoso pueden aparecer miles de
+    // regiones y la selección por programación dinámica se dispararía. Nos
+    // quedamos con las mejores y mantenemos el orden temporal.
+    candidatos = candidatos
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 600)
+      .sort((a, b) => a.desde - b.desde);
+  }
+
+  const needed = items.length - 1;
+
+  // Selección de cortes por programación dinámica: se eligen (palabras - 1)
+  // silencios maximizando la calidad total y respetando una duración mínima
+  // por palabra (así ninguna palabra se queda con un retazo de 20 ms).
+  const seleccionarCortes = (minSamples) => {
+    if (needed <= 0 || !candidatos.length) return [];
+
+    const NEG = -Infinity;
+    const filas = [];
+    const padres = [];
+
+    for (let k = 1; k <= needed; k++) {
+      const fila = new Array(candidatos.length).fill(NEG);
+      const padre = new Array(candidatos.length).fill(-1);
+
+      for (let j = 0; j < candidatos.length; j++) {
+        const c = candidatos[j];
+        // La última palabra también necesita sitio antes del final del tramo.
+        if (endSample - c.hasta < minSamples) continue;
+
+        if (k === 1) {
+          if (c.desde - startSample < minSamples) continue;
+          fila[j] = c.score;
+        } else {
+          const previa = filas[k - 2];
+          let mejor = NEG;
+          let mejorI = -1;
+          for (let i = 0; i < j; i++) {
+            if (previa[i] === NEG) continue;
+            if (c.desde - candidatos[i].hasta < minSamples) continue;
+            if (previa[i] > mejor) {
+              mejor = previa[i];
+              mejorI = i;
+            }
+          }
+          if (mejorI < 0) continue;
+          fila[j] = mejor + c.score;
+          padre[j] = mejorI;
+        }
+      }
+
+      filas.push(fila);
+      padres.push(padre);
+    }
+
+    const ultima = filas[needed - 1];
+    let mejorJ = -1;
+    for (let j = 0; j < candidatos.length; j++) {
+      if (ultima[j] === NEG) continue;
+      if (mejorJ < 0 || ultima[j] > ultima[mejorJ]) mejorJ = j;
+    }
+    if (mejorJ < 0) return [];
+
+    const elegidos = [];
+    let j = mejorJ;
+    for (let k = needed; k >= 1; k--) {
+      elegidos.push(candidatos[j]);
+      j = padres[k - 1][j];
+      if (j < 0) break;
+    }
+    return elegidos.reverse();
   };
+
+  let cortes = seleccionarCortes(sampleRate * 0.15);
+  if (cortes.length < needed) {
+    // Faltan cortes: se relaja el mínimo. Es preferible un corte corto a
+    // repartirse el tramo a ciegas.
+    cortes = seleccionarCortes(sampleRate * 0.08);
+    if (cortes.length < needed) cortes = seleccionarCortes(sampleRate * 0.04);
+  }
+
+  const offsets = [startSample, ...cortes.map((c) => c.punto), endSample];
+  const segmentos = [];
+  for (let l = 0; l < offsets.length - 1; l++) {
+    segmentos.push({
+      start: offsets[l] / sampleRate,
+      end: offsets[l + 1] / sampleRate
+    });
+  }
+
+  // Si sobran segmentos se fusionan con el anterior; si faltan, se divide el
+  // segmento más largo hasta tener uno por palabra.
+  while (segmentos.length > items.length) {
+    segmentos[segmentos.length - 2].end = segmentos[segmentos.length - 1].end;
+    segmentos.pop();
+  }
+
+  while (segmentos.length < items.length) {
+    let maxIdx = 0;
+    let maxLen = -1;
+    segmentos.forEach((seg, idx) => {
+      const len = seg.end - seg.start;
+      if (len > maxLen) {
+        maxLen = len;
+        maxIdx = idx;
+      }
+    });
+    const target = segmentos[maxIdx];
+    const mid = (target.start + target.end) / 2;
+    segmentos.splice(maxIdx, 1, { start: target.start, end: mid }, { start: mid, end: target.end });
+  }
+
+  // --- 3. Asignar cada palabra a su segmento ---
+  return { span, palabras: construirPalabras(segmentos) };
 }
+
 
 function retimeWordsToSpan(words, spanStart, spanEnd) {
   if (!Array.isArray(words) || !words.length) return;
@@ -1411,12 +1740,14 @@ function retimeLinesToVoicedSpan(timedWords, monoData, sampleRate) {
   // voz y el reparto por longitud se comieran la alternancia entre ambos.
   const lines = new Map();
   timedWords.forEach((w) => {
-    const key = `${w.renglon ?? 1}|${w.parte ?? "P1"}`;
-    if (!lines.has(key)) lines.set(key, []);
-    lines.get(key).push(w);
+    const renglon = w.renglon ?? 1;
+    const parte = w.parte ?? "P1";
+    const key = `${renglon}|${parte}`;
+    if (!lines.has(key)) lines.set(key, { renglon, parte, words: [] });
+    lines.get(key).words.push(w);
   });
 
-  for (const words of lines.values()) {
+  for (const { renglon, parte, words } of lines.values()) {
     if (!words.length) continue;
 
     words.sort((a, b) => {
@@ -1429,7 +1760,9 @@ function retimeLinesToVoicedSpan(timedWords, monoData, sampleRate) {
     const lineEnd = Math.max(...words.map(w => Number(w.end ?? (w.start ?? w.startTime ?? 0))));
     if (!(lineEnd > lineStart)) continue;
 
-    const span = findLineVoicedSpan(monoData, sampleRate, lineStart, lineEnd);
+    // La misma función unificada detecta el tramo cantado; aquí solo se usa
+    // el `span` porque las palabras ya existen y se reparten aparte.
+    const { span } = segmentarLineaPorValles(monoData, sampleRate, lineStart, lineEnd, [], renglon, parte);
     if (!span) continue;
 
     const originalSpan = lineEnd - lineStart;
@@ -2099,6 +2432,8 @@ function descargarBackupKaraokes(karaokes) {
   }
 }
 
+// Flujo legacy: hoy no hay botón en la UI para backup ni reproceso. Se conserva
+// para uso programático y por compatibilidad con enlaces antiguos.
 // Descarga manual: se llama desde un clic directo, así el navegador no bloquea
 // la descarga por haber perdido el gesto del usuario tras varios awaits.
 export async function descargarBackupKaraokesExistentes() {
@@ -2126,6 +2461,8 @@ function setReprocessStatus(text) {
   if (el) el.textContent = text;
 }
 
+// Flujo legacy: no hay botón en la UI actual para este reproceso masivo. Se
+// conserva para uso programático y por compatibilidad con enlaces antiguos.
 export async function reprocesarKaraokesExistentes() {
   if (reprocesandoKaraokes) {
     toast("⏳ Ya hay un reproceso de karaokes en curso.", "warn");
@@ -2345,8 +2682,9 @@ export async function reprocesarKaraokesExistentes() {
   }
 }
 
-// Restaura un JSON descargado por "Reprocesar karaokes existentes". Sirve para
-// deshacer el lote completo si alguna coincidencia de voz fue incorrecta.
+// Flujo legacy: restaura un JSON descargado por el reproceso masivo. No tiene
+// botón en la UI actual; se conserva para uso programático.
+// Sirve para deshacer el lote completo si alguna coincidencia de voz fue incorrecta.
 export async function restaurarBackupKaraokes(file) {
   if (!file) return;
 
@@ -3570,135 +3908,19 @@ export async function convertirKaraokesLineaAPalabraExistentes() {
 
           const parte = palabrasLinea[0]?.parte || "P1";
 
-          // Recortar al tramo realmente cantado
-          const span = findLineVoicedSpan(monoData, sampleRate, startLine, endLine);
-          const spanStart = span ? span.start : startLine;
-          const spanEnd = span ? span.end : endLine;
-          const spanDuration = spanEnd - spanStart;
+          // Recortar al tramo realmente cantado y segmentar por palabras
+          const { palabras: palabrasSegmentadas } = segmentarLineaPorValles(
+            monoData,
+            sampleRate,
+            startLine,
+            endLine,
+            palabrasLinea,
+            renglonNum,
+            parte
+          );
 
-          if (spanDuration <= 0.1) {
-            // Sin voz detectable: repartir uniformemente
-            let cursor = startLine;
-            const dur = Math.max(0.15, (endLine - startLine) / palabrasLinea.length);
-            palabrasLinea.forEach((w) => {
-              baseWords.push({
-                id: ordenGlobal++,
-                text: w.text || w.word || "",
-                word: w.word || w.text || "",
-                renglon: renglonNum,
-                parte,
-                start: cursor,
-                end: cursor + dur
-              });
-              cursor += dur;
-            });
-            continue;
-          }
-
-          const textosLinea = palabrasLinea.map((w) => w.text || w.word || "").filter(Boolean);
-          if (textosLinea.length === 0) continue;
-
-          // Detectar límites de palabra por energía (RMS)
-          const startSample = Math.max(0, Math.floor(spanStart * sampleRate));
-          const endSample = Math.min(monoData.length, Math.floor(spanEnd * sampleRate));
-          const frameSize = 512; // ~11.6 ms a 44.1 kHz
-          const hop = 256;
-
-          const rmsFrames = [];
-          for (let offset = startSample; offset + frameSize <= endSample; offset += hop) {
-            let sum = 0;
-            for (let j = 0; j < frameSize; j++) {
-              const v = monoData[offset + j];
-              if (Number.isFinite(v)) sum += v * v;
-            }
-            rmsFrames.push({ offset, rms: Math.sqrt(sum / frameSize) });
-          }
-
-          if (rmsFrames.length === 0) {
-            let cursor = spanStart;
-            const dur = spanDuration / textosLinea.length;
-            textosLinea.forEach((txt) => {
-              baseWords.push({
-                id: ordenGlobal++,
-                text: txt,
-                word: txt,
-                renglon: renglonNum,
-                parte,
-                start: cursor,
-                end: cursor + dur
-              });
-              cursor += dur;
-            });
-            continue;
-          }
-
-          const maxRms = Math.max(...rmsFrames.map((f) => f.rms));
-          const threshold = Math.max(0.002, maxRms * 0.30);
-
-          const limits = [startSample];
-          for (let f = 1; f < rmsFrames.length - 1; f++) {
-            const prev = rmsFrames[f - 1].rms;
-            const curr = rmsFrames[f].rms;
-            const next = rmsFrames[f + 1].rms;
-            if (curr < threshold && curr <= prev && curr <= next) {
-              limits.push(rmsFrames[f].offset);
-            }
-          }
-          limits.push(endSample);
-
-          if (limits.length - 1 < textosLinea.length) {
-            let cursor = spanStart;
-            const dur = spanDuration / textosLinea.length;
-            textosLinea.forEach((txt) => {
-              baseWords.push({
-                id: ordenGlobal++,
-                text: txt,
-                word: txt,
-                renglon: renglonNum,
-                parte,
-                start: cursor,
-                end: cursor + dur
-              });
-              cursor += dur;
-            });
-            continue;
-          }
-
-          const segmentos = [];
-          for (let l = 0; l < limits.length - 1; l++) {
-            segmentos.push({
-              start: limits[l] / sampleRate,
-              end: limits[l + 1] / sampleRate
-            });
-          }
-
-          // Ajustar número de segmentos al número de palabras
-          if (segmentos.length > textosLinea.length) {
-            const extra = segmentos.length - textosLinea.length;
-            for (let e = 0; e < extra; e++) {
-              segmentos[segmentos.length - 2 - e].end = segmentos[segmentos.length - 1 - e].end;
-            }
-            segmentos.length = textosLinea.length;
-          }
-
-          while (segmentos.length < textosLinea.length) {
-            const last = segmentos.pop();
-            const mid = (last.start + last.end) / 2;
-            segmentos.push({ start: last.start, end: mid });
-            segmentos.push({ start: mid, end: last.end });
-          }
-
-          textosLinea.forEach((txt, idx) => {
-            const seg = segmentos[idx];
-            baseWords.push({
-              id: ordenGlobal++,
-              text: txt,
-              word: txt,
-              renglon: renglonNum,
-              parte,
-              start: seg.start,
-              end: seg.end
-            });
+          palabrasSegmentadas.forEach((w) => {
+            baseWords.push({ ...w, id: ordenGlobal++ });
           });
         }
 
@@ -3711,7 +3933,7 @@ export async function convertirKaraokesLineaAPalabraExistentes() {
         // Detectar pitch por palabra
         const audioController = getAudioController();
         const analyzedWords = await analyzePitchForTimedWords(audioSource, baseWords, {
-          trimLineSilence: false // ya recortamos con findLineVoicedSpan
+          trimLineSilence: false // ya recortamos con segmentarLineaPorValles
         }) || [];
 
         // 🔍 Validación automática de tiempos en karaoke existente (corrige sin preguntar en lote)
@@ -3847,121 +4069,21 @@ export async function convertirLineaAPalabra() {
 
       if (!lineText) continue;
 
-      // 4a. Recortar al tramo realmente cantado (evita silencios de inicio/final)
-      const span = findLineVoicedSpan(monoData, sampleRate, startLine, endLine);
-      const spanStart = span ? span.start : startLine;
-      const spanEnd = span ? span.end : endLine;
-      const spanDuration = spanEnd - spanStart;
-
-      if (spanDuration <= 0.1) {
-        // Línea sin voz detectable: asignar un tiempo genérico
-        const palabras = lineText.split(/\s+/).filter(Boolean);
-        let cursor = startLine;
-        palabras.forEach(txt => {
-          const dur = Math.max(0.15, spanDuration / Math.max(1, palabras.length));
-          baseWords.push({ text: txt, word: txt, renglon: i + 1, parte: tapSyncParts[i] || "P1", start: cursor, end: cursor + dur });
-          cursor += dur;
-        });
-        continue;
-      }
-
-      // 4b. Detectar límites de palabra por energía (RMS) dentro del tramo cantado
+      // 4a. Recortar al tramo cantado y detectar límites de palabra por energía
       const palabras = lineText.split(/\s+/).filter(Boolean);
       if (palabras.length === 0) continue;
 
-      const startSample = Math.max(0, Math.floor(spanStart * sampleRate));
-      const endSample = Math.min(monoData.length, Math.floor(spanEnd * sampleRate));
-      const frameSize = 512; // ~11.6 ms a 44.1 kHz
-      const hop = 256;
+      const { palabras: palabrasSegmentadas } = segmentarLineaPorValles(
+        monoData,
+        sampleRate,
+        startLine,
+        endLine,
+        palabras,
+        i + 1,
+        tapSyncParts[i] || "P1"
+      );
 
-      // Calcular RMS por frame
-      const rmsFrames = [];
-      for (let offset = startSample; offset + frameSize <= endSample; offset += hop) {
-        let sum = 0;
-        for (let i2 = 0; i2 < frameSize; i2++) {
-          const v = monoData[offset + i2];
-          if (Number.isFinite(v)) sum += v * v;
-        }
-        rmsFrames.push({ offset, rms: Math.sqrt(sum / frameSize) });
-      }
-
-      if (rmsFrames.length === 0) {
-        // Fallback: repartir proporcionalmente
-        let cursor = spanStart;
-        const dur = spanDuration / palabras.length;
-        palabras.forEach(txt => {
-          baseWords.push({ text: txt, word: txt, renglon: i + 1, parte: tapSyncParts[i] || "P1", start: cursor, end: cursor + dur });
-          cursor += dur;
-        });
-        continue;
-      }
-
-      // Encontrar umbral relativo (30% del RMS máximo del tramo)
-      const maxRms = Math.max(...rmsFrames.map(f => f.rms));
-      const threshold = Math.max(0.002, maxRms * 0.30);
-
-      // Detectar "valles" (frames por debajo del umbral) como límites entre palabras
-      const limits = [startSample]; // inicio del tramo
-      for (let f = 1; f < rmsFrames.length - 1; f++) {
-        const prev = rmsFrames[f - 1].rms;
-        const curr = rmsFrames[f].rms;
-        const next = rmsFrames[f + 1].rms;
-        // Válle local por debajo del umbral
-        if (curr < threshold && curr <= prev && curr <= next) {
-          limits.push(rmsFrames[f].offset);
-        }
-      }
-      limits.push(endSample); // fin del tramo
-
-      // Si no hay suficientes límites, crear divisiones uniformes
-      if (limits.length - 1 < palabras.length) {
-        // Repartir uniformemente dentro del tramo cantado
-        let cursor = spanStart;
-        const dur = spanDuration / palabras.length;
-        palabras.forEach(txt => {
-          baseWords.push({ text: txt, word: txt, renglon: i + 1, parte: tapSyncParts[i] || "P1", start: cursor, end: cursor + dur });
-          cursor += dur;
-        });
-        continue;
-      }
-
-      // Asignar cada palabra al segmento entre dos límites consecutivos
-      const segmentos = [];
-      for (let l = 0; l < limits.length - 1; l++) {
-        segmentos.push({
-          start: limits[l] / sampleRate,
-          end: limits[l + 1] / sampleRate
-        });
-      }
-
-      // Si hay más segmentos que palabras, unir los excedentes al último
-      if (segmentos.length > palabras.length) {
-        const extra = segmentos.length - palabras.length;
-        for (let e = 0; e < extra; e++) {
-          segmentos[segmentos.length - 2 - e].end = segmentos[segmentos.length - 1 - e].end;
-        }
-        segmentos.length = palabras.length;
-      }
-
-      // Si hay menos segmentos que palabras, dividir el último segmento
-      while (segmentos.length < palabras.length) {
-        const last = segmentos.pop();
-        const mid = (last.start + last.end) / 2;
-        segmentos.push({ start: last.start, end: mid });
-        segmentos.push({ start: mid, end: last.end });
-      }
-
-      palabras.forEach((txt, idx) => {
-        const seg = segmentos[idx];
-        baseWords.push({
-          text: txt,
-          word: txt,
-          renglon: i + 1,
-          parte: tapSyncParts[i] || "P1",
-          start: seg.start,
-          end: seg.end
-        });
-      });
+      baseWords.push(...palabrasSegmentadas);
     }
 
     if (baseWords.length === 0) {
@@ -3972,7 +4094,7 @@ export async function convertirLineaAPalabra() {
     // 5. Detectar notas (pitch) por palabra usando la voz
     const audioController = getAudioController();
     const analyzedWords = await analyzePitchForTimedWords(audioSource, baseWords, {
-      trimLineSilence: false // ya recortamos arriba con findLineVoicedSpan
+      trimLineSilence: false // ya recortamos arriba con segmentarLineaPorValles
     }) || [];
 
     // 6. Validación automática de tiempos (duración mínima, gap mínimo, solapamientos)
