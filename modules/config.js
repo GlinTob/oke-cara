@@ -281,19 +281,9 @@ function selectKaraokeStage(stageId) {
 }
 
 export function inicializarEscenarioDesdeMemoria() {
-  const contenedorKaraoke =
-    document.getElementById("karaokeLiveLyrics") ||
-    document.querySelector(".karaoke-lyrics");
-
-  let temaGuardado = safeGetItem("karaokeTrain_stage") || "theme-clasico";
-  if (temaGuardado === "undefined" || !temaGuardado) temaGuardado = "theme-clasico";
-
+  // El tema del escenario se aplica en el canvas desde karaoke.js; aquí solo
+  // se repinta la grid de selección con el valor guardado en localStorage.
   renderKaraokeThemeGrid();
-
-  if (contenedorKaraoke) {
-    KARAOKE_STAGES.forEach((tema) => contenedorKaraoke.classList.remove(tema.id));
-    contenedorKaraoke.classList.add(temaGuardado);
-  }
 }
 
 // ====================================================================
@@ -614,7 +604,14 @@ window.getAvatarForUser = function (user) {
 // MICRÓFONOS
 // ====================================================================
 
+// Token de secuencia: varias rutas llaman a loadAvailableMics() (initSettings,
+// showTab, prueba de micrófono y el botón de refresco). Solo la llamada más
+// reciente puede pintar los <select> y re-habilitar el botón; las anteriores
+// abortan al volver de enumerateDevices() para no pisar la selección actual.
+let loadMicsSeq = 0;
+
 export async function loadAvailableMics() {
+  const mySeq = ++loadMicsSeq;
   const btn = $("refreshMicsBtn");
   if (btn) {
     btn.disabled = true;
@@ -623,6 +620,7 @@ export async function loadAvailableMics() {
 
   try {
     if (!navigator.mediaDevices?.enumerateDevices || !navigator.mediaDevices?.getUserMedia) {
+      if (mySeq !== loadMicsSeq) return;
       console.error("El navegador no soporta mediaDevices.");
       const mic1Select = $("mic1Select");
       const mic2Select = $("mic2Select");
@@ -635,6 +633,9 @@ export async function loadAvailableMics() {
     // vacíos hasta que el usuario pruebe un mic (ahí se pide el permiso con
     // explicación) y entonces se re-enumera con nombres reales.
     const devices = await navigator.mediaDevices.enumerateDevices();
+    // Si otra llamada más reciente arrancó mientras esperábamos, no tocar el DOM:
+    // esa llamada es la dueña de los <select> y del botón de refresco.
+    if (mySeq !== loadMicsSeq) return;
     const mics = devices.filter((d) => d.kind === "audioinput");
 
     const mic1Select = $("mic1Select");
@@ -680,13 +681,15 @@ export async function loadAvailableMics() {
 
     console.log("🎙️ Micrófonos detectados y sincronizados:", mics.length);
   } catch (error) {
+    // Un error de una llamada vieja no debe reemplazar la lista de la nueva.
+    if (mySeq !== loadMicsSeq) return;
     console.error("Error crítico al enumerar los micrófonos del sistema:", error);
     const mic1Select = $("mic1Select");
     const mic2Select = $("mic2Select");
     if (mic1Select) mic1Select.innerHTML = `<option value="">⚠️ Error al detectar micrófonos</option>`;
     if (mic2Select) mic2Select.innerHTML = `<option value="">⚠️ Error al detectar micrófonos</option>`;
   } finally {
-    if (btn) {
+    if (btn && mySeq === loadMicsSeq) {
       btn.disabled = false;
       btn.classList.remove("btn-actualizando");
     }
