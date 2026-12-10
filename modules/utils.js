@@ -6,7 +6,7 @@ export function $(id) {
 // y no lo duplica aunque se llame varias veces con el mismo par (el,event).
 const _safeAddRegistrado = new WeakMap();
 
-export function safeAdd(id, event, handler) {
+export function safeAdd(id, event, handler, key = null) {
   const el = $(id);
   if (!el) {
     console.warn(`⚠️ No se encontró el elemento con ID: ${id} para registrar el evento [${event}]`);
@@ -17,7 +17,7 @@ export function safeAdd(id, event, handler) {
     set = new Set();
     _safeAddRegistrado.set(el, set);
   }
-  const clave = `${event}::${handler?.name || handler?.toString?.() || "anon"}`;
+  const clave = key || `${event}::${handler?.name || handler?.toString?.() || "anon"}`;
   if (set.has(clave)) return;
   set.add(clave);
   el.addEventListener(event, handler);
