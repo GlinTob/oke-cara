@@ -433,11 +433,13 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
 - La segmentación ahora trabaja con **regiones de silencio** (bloques completos de frames por debajo del umbral) en lugar de mínimos sueltos, y elige los (palabras - 1) cortes por **programación dinámica**, maximizando la calidad total (duración × limpieza del silencio) y respetando una duración mínima por palabra (150 ms, relajada a 80/40 ms si no hay cortes suficientes). Si no hay silencios suficientes, el tramo se reparte dividiendo el segmento más largo.
 - Los tres puntos de uso quedaron migrados: `retimeLinesToVoicedSpan()` consume solo el `span`; las dos conversiones consumen `palabras`.
 - Las palabras generadas ya no se invaden entre sí (el mínimo de 50 ms se recorta contra el comienzo de la palabra siguiente).
+- **Karaokes antiguos re-filtrables:** `convertirKaraokesLineaAPalabraExistentes()` solo procesaba los karaokes en modo Línea o sin modo definido, así que los ya convertidos a palabras (generados con la segmentación vieja) nunca podían pasar por el filtro nuevo. Se añadió la casilla `#reprocesarKaraokesPalabraChk` (index.html): al marcarla, los karaokes con `tapModeStyle: "palabra"` vuelven a entrar en el plan y sus palabras se re-reparten con `segmentarLineaPorValles()`, conservando texto, renglón y parte.
 
 ### Verificación
 - `node --check modules/estudio.js`: OK (10/12/2026).
 - `npm.cmd test`: pitch-shifter y vocal-gate OK (10/12/2026).
 - Pruebas funcionales con audio sintético (60 semillas por escenario): **0 errores de asignación** en los 4 escenarios (3 palabras con huecos, 6 palabras con huecos, 4 palabras con silencios largos y palabras de duración desigual), frente a 6/14/9 errores de la lógica duplicada anterior. Además: sin solapamientos entre palabras, `span` idéntico al de la antigua `findLineVoicedSpan` y comportamiento correcto con línea muda, línea cortísima y entradas mixtas (strings u objetos de palabra).
+- Flujo de re-filtrado probado con un karaoke simulado ya segmentado con la lógica vieja: las palabras se re-reparten correctamente (4/4 ráfagas asignadas a su palabra, frente a 1/4 con la segmentación vieja), se conservan texto, renglón y parte, y el resultado mantiene el formato `segments[].words[]`.
 
 ---
 
@@ -454,7 +456,7 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
 9. **`script.js` (callback `DOMContentLoaded`):** `[RESUELTO]` — se restauró el listener de `#convertirALineaAPalabraBtn` y el cierre correcto del callback; la conversión Línea → Palabra ya no se ejecuta en cada carga. *(detalle: sección 9).*
 10. **`importCatalog()` (caché de biblioteca):** `[RESUELTO]` — se sustituyó la invalidación de `window.*` por `invalidateLibraryCache()` + `await renderLibrary("todos")`; las canciones importadas ya aparecen sin recargar. *(detalle: sección 5).*
 11. **`loadAvailableMics()` (concurrencia):** `[RESUELTO]` — token `loadMicsSeq`; las llamadas viejas ya no pisan los `<select>` ni el botón de refresco. *(detalle: sección 10).*
-12. **Segmentación por palabras duplicada en `estudio.js`:** `[RESUELTO]` — `findLineVoicedSpan()` se eliminó y su lógica quedó unificada con la segmentación en `segmentarLineaPorValles()`; además los cortes se eligen sobre regiones de silencio por programación dinámica. *(detalle: sección 12).*
+12. **Segmentación por palabras duplicada en `estudio.js`:** `[RESUELTO]` — `findLineVoicedSpan()` se eliminó y su lógica quedó unificada con la segmentación en `segmentarLineaPorValles()`; además los cortes se eligen sobre regiones de silencio por programación dinámica. Los karaokes antiguos en modo Palabra pueden volver a pasar por el filtro con la casilla `#reprocesarKaraokesPalabraChk`. *(detalle: sección 12).*
 
 ### Verificación ejecutada
 

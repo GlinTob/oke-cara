@@ -310,6 +310,10 @@
               Analiza los karaokes guardados en modo Línea y les asigna tiempos exactos por palabra usando la voz. No requiere hacer taps manuales. Se descarga una copia de seguridad antes de modificar.
             </p>
             <button id="convertirKaraokesLineaAPalabraBtn" type="button" style="background: #8b5cf6; color: white; padding: 10px 20px; border-radius: 6px; border: none; cursor: pointer;">Convertir karaokes existentes</button>
+            <label style="display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--text-muted); cursor: pointer;">
+              <input type="checkbox" id="reprocesarKaraokesPalabraChk" style="margin-top: 2px;">
+              <span>Volver a filtrar los karaokes antiguos que ya están en modo Palabra: recalcula los tiempos de cada palabra con el filtro de segmentación actual.</span>
+            </label>
             <div id="convertirKaraokesStats" style="margin-top: 12px; font-size: 13px; color: var(--text-muted);"></div>
             <div id="convertirKaraokesSinVozList" style="margin-top: 8px; font-size: 12px; color: #fbbf24; display: none; max-height: 200px; overflow-y: auto; background: #0f172a; padding: 8px; border-radius: 4px; border: 1px solid #334155;"></div>
             <hr style="margin: 16px 0; border: 0; border-top: 1px solid #334155;">
