@@ -411,7 +411,37 @@ Se añadió el token de secuencia `loadMicsSeq`:
 
 ---
 
-## 12. Resumen de hallazgos y estado
+## 12. Unificación de la detección de voz y la segmentación por palabras en `estudio.js` `[RESUELTO]`
+
+### Hallazgo
+La detección del tramo cantado (`findLineVoicedSpan`) y la segmentación por palabras (frames RMS de 512/256, umbral `max(0.002, maxRms * 0.30)`, detección de "valles") estaban implementados **por duplicado** en tres puntos de `modules/estudio.js`:
+
+| Punto de uso | Qué repetía |
+|--------------|-------------|
+| `convertirKaraokesLineaAPalabraExistentes()` | Recorte del tramo cantado + segmentación por valles |
+| `convertirLineaAPalabra()` | La misma lógica, con otro reparto de palabras |
+| `retimeLinesToVoicedSpan()` | Solo el recorte del tramo cantado |
+
+Cada copia calculaba sus propios frames RMS y sus propios umbrales, de modo que un cambio en un sitio no se propagaba a los otros (el reparto de palabras ya difería: pesos por longitud del texto en un sitio, reparto uniforme en otro).
+
+Además, la detección de valles por mínimos locales era frágil: dentro de un silencio el ruido de fondo genera decenas de mínimos locales, así que la lista de límites quedaba llena de falsos cortes. En pruebas con audio sintético, la lógica duplicada repartía las primeras palabras en ventanas de 10-30 ms y cargaba toda la línea cantada en la última palabra (6, 14 y 9 errores de asignación por línea, según el escenario).
+
+### Solución aplicada
+- Se eliminó `findLineVoicedSpan()` y se creó `segmentarLineaPorValles(monoData, sampleRate, startLine, endLine, palabrasLinea, renglonNum, parte)`, que devuelve `{ span, palabras }`:
+  - `span`: tramo cantado, con el mismo algoritmo y márgenes que antes (frames 2048/1024, percentil 90, umbral `max(0.004, referencia * 0.03)`, -80 ms al inicio y +120 ms al final).
+  - `palabras`: array de `{ text, word, renglon, parte, start, end }` con los tiempos ya repartidos.
+- La segmentación ahora trabaja con **regiones de silencio** (bloques completos de frames por debajo del umbral) en lugar de mínimos sueltos, y elige los (palabras - 1) cortes por **programación dinámica**, maximizando la calidad total (duración × limpieza del silencio) y respetando una duración mínima por palabra (150 ms, relajada a 80/40 ms si no hay cortes suficientes). Si no hay silencios suficientes, el tramo se reparte dividiendo el segmento más largo.
+- Los tres puntos de uso quedaron migrados: `retimeLinesToVoicedSpan()` consume solo el `span`; las dos conversiones consumen `palabras`.
+- Las palabras generadas ya no se invaden entre sí (el mínimo de 50 ms se recorta contra el comienzo de la palabra siguiente).
+
+### Verificación
+- `node --check modules/estudio.js`: OK (10/12/2026).
+- `npm.cmd test`: pitch-shifter y vocal-gate OK (10/12/2026).
+- Pruebas funcionales con audio sintético (60 semillas por escenario): **0 errores de asignación** en los 4 escenarios (3 palabras con huecos, 6 palabras con huecos, 4 palabras con silencios largos y palabras de duración desigual), frente a 6/14/9 errores de la lógica duplicada anterior. Además: sin solapamientos entre palabras, `span` idéntico al de la antigua `findLineVoicedSpan` y comportamiento correcto con línea muda, línea cortísima y entradas mixtas (strings u objetos de palabra).
+
+---
+
+## 13. Resumen de hallazgos y estado
 
 1. **AGENTS.md**: `vocal-gate-processor.js?v=2` corregido a `v3`; **[RESUELTO]** (verificado el 09/12/2026).
 2. **ARQUITECTURA.md**: `drawKaraokeMonitor`/`startKaraokeRecording`/`mixKaraoke` son exclusivas de `karaoke.js`; documentación corregida. **[RESUELTO]** *(detalle: sección 7).*
@@ -424,6 +454,7 @@ Se añadió el token de secuencia `loadMicsSeq`:
 9. **`script.js` (callback `DOMContentLoaded`):** `[RESUELTO]` — se restauró el listener de `#convertirALineaAPalabraBtn` y el cierre correcto del callback; la conversión Línea → Palabra ya no se ejecuta en cada carga. *(detalle: sección 9).*
 10. **`importCatalog()` (caché de biblioteca):** `[RESUELTO]` — se sustituyó la invalidación de `window.*` por `invalidateLibraryCache()` + `await renderLibrary("todos")`; las canciones importadas ya aparecen sin recargar. *(detalle: sección 5).*
 11. **`loadAvailableMics()` (concurrencia):** `[RESUELTO]` — token `loadMicsSeq`; las llamadas viejas ya no pisan los `<select>` ni el botón de refresco. *(detalle: sección 10).*
+12. **Segmentación por palabras duplicada en `estudio.js`:** `[RESUELTO]` — `findLineVoicedSpan()` se eliminó y su lógica quedó unificada con la segmentación en `segmentarLineaPorValles()`; además los cortes se eligen sobre regiones de silencio por programación dinámica. *(detalle: sección 12).*
 
 ### Verificación ejecutada
 
@@ -431,6 +462,7 @@ Se añadió el token de secuencia `loadMicsSeq`:
 - Corrección del callback de `script.js` (sección 9) verificada con `node --check script.js`: OK (09/12/2026).
 - Corrección de `importCatalog()` en `modules/biblioteca.js` (sección 5) verificada con `node --check modules/biblioteca.js`: OK (09/12/2026).
 - Corrección de `loadAvailableMics()` en `modules/config.js` (sección 10) verificada con `node --check modules/config.js`: OK (09/12/2026).
+- Unificación de `segmentarLineaPorValles()` en `modules/estudio.js` (sección 12) verificada con `node --check modules/estudio.js`: OK (10/12/2026), más pruebas funcionales con audio sintético (60 semillas × 4 escenarios, 0 errores de asignación).
 - `npm.cmd test`: pitch-shifter y vocal-gate OK (pitch 463.0 Hz, `max|L-R| = 0`, cero `NaN`).
 
 ---
