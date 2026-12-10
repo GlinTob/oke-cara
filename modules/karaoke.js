@@ -159,12 +159,14 @@ export function drawKaraokeMonitor(currentTime, currentFreq, currentFreq2) {
   ctx.fillStyle = paleta.fondo;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Rastros con marca de tiempo: ventana de ~2 s independiente del framerate
-  // (a 120 Hz el rastro duraba la mitad que a 60 Hz con el tope de 80 muestras).
-  const now = performance.now();
-  const pushPitch = (hist, f) => {
-    hist.push({ f: f > 0 ? f : null, t: now });
-    while (hist.length && (now - hist[0].t) > 2200) hist.shift();
+  // Rastros sincronizados al tiempo de canción (currentTime), no al reloj de
+  // pared (performance.now). Así el rastro se mueve al mismo ritmo que las
+  // barras de letra incluso si la pestaña se congela, hace buffering o el
+  // usuario busca en el tema. Se empuja el pitch suavizado para que el rastro
+  // y el punto actual tracen exactamente la misma curva.
+  const pushPitch = (hist, f, songTime) => {
+    hist.push({ f: f > 0 ? f : null, t: songTime });
+    while (hist.length && (songTime - hist[0].t) > 2.2) hist.shift();
     if (hist.length > 400) hist.splice(0, hist.length - 400);
   };
 
@@ -173,22 +175,21 @@ export function drawKaraokeMonitor(currentTime, currentFreq, currentFreq2) {
     const GAP = 20;
     const regionH = (canvas.height - TELE_H - 40 - GAP) / 2;
 
-    pushPitch(pitchHistoryP1, currentFreq);
-    pushPitch(pitchHistoryP2, currentFreq2);
+    pushPitch(pitchHistoryP1, p1Smoothed, currentTime);
+    pushPitch(pitchHistoryP2, p2Smoothed, currentTime);
 
-    drawRegion(20, 20 + regionH, p1Smoothed, pitchHistoryP1, "P1", "P1", paleta, currentTime, canvas, AVATAR_BLOCK_W, "#38bdf8", now, pentagramTol);
-    drawRegion(20 + regionH + GAP, 20 + regionH * 2 + GAP, p2Smoothed, pitchHistoryP2, "P2", "P2", paleta, currentTime, canvas, AVATAR_BLOCK_W, "#fb923c", now, pentagramTol);
+    drawRegion(20, 20 + regionH, p1Smoothed, pitchHistoryP1, "P1", "P1", paleta, currentTime, canvas, AVATAR_BLOCK_W, "#38bdf8", pentagramTol);
+    drawRegion(20 + regionH + GAP, 20 + regionH * 2 + GAP, p2Smoothed, pitchHistoryP2, "P2", "P2", paleta, currentTime, canvas, AVATAR_BLOCK_W, "#fb923c", pentagramTol);
   } else {
-    pushPitch(pitchHistory, currentFreq);
-    drawRegion(20, canvas.height - 122, p1Smoothed, pitchHistory, null, null, paleta, currentTime, canvas, 0, "#facc15", now, pentagramTol);
+    pushPitch(pitchHistory, p1Smoothed, currentTime);
+    drawRegion(20, canvas.height - 122, p1Smoothed, pitchHistory, null, null, paleta, currentTime, canvas, 0, "#facc15", pentagramTol);
   }
 
   drawLyricsBar(canvas, ctx, currentTime);
 }
 
-function drawRegion(pTop, pBottom, pVal, pHist, filtro, etiqueta, paleta, currentTime, canvas, avatarBlockW, trailColor, now, tol) {
+function drawRegion(pTop, pBottom, pVal, pHist, filtro, etiqueta, paleta, currentTime, canvas, avatarBlockW, trailColor, tol) {
   const TRAIL = trailColor || "#facc15";
-  const PX_PER_MS = 0.18; // ~180 px/s: el rastro cubre ~2 s hacia la izquierda
   const DOT_R = 9;
   const ctx = canvas.getContext("2d");
   const pHeight = pBottom - pTop;
@@ -318,23 +319,24 @@ function drawRegion(pTop, pBottom, pVal, pHist, filtro, etiqueta, paleta, curren
   // hacia la izquierda en vez de desaparecer de golpe). Se corta el trazo
   // en los huecos para no dibujar diagonales falsas entre frases.
   if (Array.isArray(pHist) && pHist.length) {
-    const tNow = now || performance.now();
     ctx.beginPath();
     ctx.strokeStyle = TRAIL;
-    ctx.globalAlpha = 0.75;
     ctx.lineWidth = 4;
     let started = false;
     for (let i = 0; i < pHist.length; i++) {
       const entry = pHist[i];
       const f = entry && typeof entry === "object" ? entry.f : entry;
-      if (!(f && f > 0)) { started = false; continue; }
-      const age = tNow - (entry && typeof entry === "object" && entry.t ? entry.t : tNow);
-      if (age > 2000) continue;
-      const x = dynLineX - age * PX_PER_MS;
-      // continue (no break): el historial va de viejo a nuevo; las muestras
-      // viejas quedan fuera de pantalla pero las recientes sí son visibles.
+      const entryTime = entry && typeof entry === "object" ? entry.t : null;
+      if (!(f && f > 0) || entryTime === null) { started = false; continue; }
+      // Ignorar muestras del futuro (ocurren si el usuario busca hacia atrás
+      // en la canción) y muestras más viejas que la ventana de 2.2 s.
+      const age = currentTime - entryTime;
+      if (age < 0 || age > 2.2) continue;
+      const x = dynLineX + (entryTime - currentTime) * pixelsPerSecond;
       if (x < pentagramStartX) continue;
       const yPos = midiToY(12 * Math.log2(f / 440) + 69);
+      // Desvanecimiento: las muestras recientes son opacas, las viejas se difuminan.
+      ctx.globalAlpha = 0.75 * (1 - age / 2.2);
       if (!started) { ctx.moveTo(x, yPos); started = true; }
       else { ctx.lineTo(x, yPos); }
     }
@@ -770,8 +772,20 @@ async function combineDuoVoiceBlobs(blob1, blob2) {
       decodeCtx.decodeAudioData((await blob1.arrayBuffer()).slice(0)),
       decodeCtx.decodeAudioData((await blob2.arrayBuffer()).slice(0))
     ]);
+    // Normalización de sample rate: si los mics tienen distinto sample rate
+    // (p.ej. USB 48 kHz vs jack 44.1 kHz), resampleamos buf2 al sampleRate de buf1
+    // para que los cálculos de RMS y gains sean consistentes.
+    let buf2Resampled = buf2;
+    if (buf1.sampleRate !== buf2.sampleRate) {
+      const resampleCtx = new OfflineAudioContext(1, Math.ceil(buf2.length * buf1.sampleRate / buf2.sampleRate), buf1.sampleRate);
+      const src = resampleCtx.createBufferSource();
+      src.buffer = buf2;
+      src.connect(resampleCtx.destination);
+      src.start(0);
+      buf2Resampled = await resampleCtx.startRendering();
+    }
     const rms1 = singingRmsOfBuffer(buf1);
-    const rms2 = singingRmsOfBuffer(buf2);
+    const rms2 = singingRmsOfBuffer(buf2Resampled);
     // Piso de silencio realista: los mics loguearon RMS ~0.001 cantando flojo.
     // Objetivo 0.055 (no 0.07): al sumar DOS voces la energía total sube
     // (+3~6 dB si cantan lo mismo con sangrado); con 0.055 el dúo combinado
@@ -799,11 +813,12 @@ async function combineDuoVoiceBlobs(blob1, blob2) {
       console.warn("🎤🎤 Ambas voces bajo el piso de silencio: acerca los mics y sube el volumen de entrada en Windows.");
     }
     const HEADROOM = 0.8;
-    // Duración (no muestras): las fuentes se remuestrean solas al rate del
-    // contexto, pero el largo debe calcularse en segundos (USB 48k vs 44.1k).
+    // Duración (no muestras): las fuentes ya están en el sample rate final
+    // (buf2 se remuestra al de buf1 si hicieron falta), pero el largo debe
+    // calcularse en segundos (USB 48k vs 44.1k).
     const sampleRate = buf1.sampleRate;
     const length = Math.ceil(
-      Math.max(buf1.length / buf1.sampleRate, buf2.length / buf2.sampleRate) * sampleRate
+      Math.max(buf1.length / buf1.sampleRate, buf2Resampled.length / buf2Resampled.sampleRate) * sampleRate
     );
     const offline = new OfflineAudioContext(1, length, sampleRate);
     // Limpieza POR MIC antes de sumar: con los dos mics en el mismo cuarto
@@ -837,7 +852,7 @@ async function combineDuoVoiceBlobs(blob1, blob2) {
     if (duoGate1) { gain1.connect(duoGate1); duoGate1.connect(sumGain); }
     else gain1.connect(sumGain);
     const src2 = offline.createBufferSource();
-    src2.buffer = buf2;
+    src2.buffer = buf2Resampled;
     const hp2 = offline.createBiquadFilter();
     hp2.type = "highpass";
     hp2.frequency.value = 100;
@@ -1166,6 +1181,9 @@ export async function startKaraokeRecording() {
     resetBlobReadyPromise();
     duoPitchTurn = 0;
     scoreData = { P1: [], P2: [] };
+    pitchHistory = [];
+    pitchHistoryP1 = [];
+    pitchHistoryP2 = [];
     const scoreBoxAtStart = $("karaokeScore");
     if (scoreBoxAtStart) { scoreBoxAtStart.innerHTML = ""; scoreBoxAtStart.style.display = "none"; }
 
@@ -1607,13 +1625,12 @@ async function loop(sesion = karaokeLoopSession) {
     loopTick ^= 1;
     const heavyFrame = (loopTick & 1) === 0;
 
-    // Dúo: ping-pong de pitch (un mic por heavy-frame). Detectar P1+P2 en el
-    // mismo frame duplicaba la carga del worker y agravaba el entrecortado
-    // del MediaRecorder; alternando se mantiene ~30fps visual con la mitad
-    // de trabajo pesado. Agnóstico al hardware.
-    const detectP1ThisFrame = !karaokeDuoSplitMode || (duoPitchTurn & 1) === 0;
-    const detectP2ThisFrame = karaokeDuoSplitMode && (duoPitchTurn & 1) === 1;
-    if (heavyFrame && karaokeDuoSplitMode) duoPitchTurn ^= 1;
+    // Dúo: detectar ambos micrófonos cada heavy-frame para que los rastros de
+    // P1 y P2 se actualicen al mismo ritmo (~30 fps). El worker de pitch
+    // corre en hilo aparte, así detectar dos mics por frame no satura el
+    // hilo principal y no afecta al MediaRecorder.
+    const detectP1ThisFrame = true;
+    const detectP2ThisFrame = karaokeDuoSplitMode;
 
     // Buffers reutilizados: antes se alocaba un Float32Array(2048) por frame
     // (~30/s) presionando al GC y agravando el entrecortado del FIX #20.
@@ -2166,7 +2183,7 @@ function ensureTextLineTimings(segments, totalDuration) {
 // El teleprompter de letra se dibuja directamente en el canvas desde
 // drawKaraokeMonitor → drawLyricsBar(). No se crea DOM para las letras.
 export function cargarLetrasEnMonitor() {
-  // No-op: el contenedor #karaokeLiveLyrics está oculto (display: none).
+  // No-op: el teleprompter se dibuja en el canvas desde drawKaraokeMonitor → drawLyricsBar().
 }
 window.cargarLetrasEnMonitor = cargarLetrasEnMonitor;
 
@@ -2675,15 +2692,9 @@ window.updateKaraokeHighlight = updateKaraokeHighlight;
 // teleprompter y repinta el canvas (que lee la paleta por frame).
 window.addEventListener("karaokeThemeChanged", () => {
   try {
-    const temas = ["theme-clasico", "theme-moderno", "theme-disco", "theme-acustico", "theme-fiesta", "theme-retrowave"];
     const tema = localStorage.getItem("karaokeTrain_stage") || "theme-clasico";
     // FIX #22: actualizar la caché para que el siguiente frame use el tema nuevo.
     karaokeStageThemeCache = tema;
-    const live = document.getElementById("karaokeLiveLyrics");
-    if (live) {
-      temas.forEach((t) => live.classList.remove(t));
-      live.classList.add(tema);
-    }
     const track = $("karaokeTrack") || $("karaokeAudio") || $("audioKaraoke") || $("trackPlayer");
     drawKaraokeMonitor(track ? track.currentTime || 0 : 0, karaokePitchP1, karaokePitchP2);
   } catch (e) {}
