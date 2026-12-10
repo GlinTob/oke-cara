@@ -1918,158 +1918,169 @@ function validarYCorregirTiempos(words, tolerancia = 0) {
     return { words: [], problemas: [] };
   }
 
-  const problemas = [];
-  const corregidas = words.map((w) => ({ ...w }));
+  const MAX_ITER = 10;
+  let corregidas = words.map((w) => ({ ...w }));
+  let problemas = [];
 
-  // Redondear tiempos a 3 decimales para evitar problemas de precisión de punto flotante
-  // (ej. 0.19999999999999998 en lugar de 0.2 al leer de Supabase)
-  corregidas.forEach((w) => {
-    if (Number.isFinite(w.start)) w.start = Math.round(w.start * 1000) / 1000;
-    if (Number.isFinite(w.startTime)) w.startTime = Math.round(w.startTime * 1000) / 1000;
-    if (Number.isFinite(w.end)) w.end = Math.round(w.end * 1000) / 1000;
-  });
+  for (let iter = 0; iter < MAX_ITER; iter++) {
+    problemas = [];
 
-  // 1. Detectar orden desordenado ANTES de ordenar (comparar start de cada palabra con la anterior en el orden original)
-  for (let i = 1; i < corregidas.length; i++) {
-    const prevStart = Number(corregidas[i - 1].start ?? corregidas[i - 1].startTime ?? 0);
-    const currStart = Number(corregidas[i].start ?? corregidas[i].startTime ?? 0);
-    if (!Number.isFinite(currStart) || !Number.isFinite(prevStart)) continue;
-    if (currStart < prevStart - tolerancia) {
-      problemas.push({
-        palabra: corregidas[i].text || corregidas[i].word || `(${i + 1})`,
-        problema: "orden desordenado",
-        sugerencia: `start >= ${prevStart.toFixed(2)}`
-      });
-    }
-  }
+    // Redondear tiempos a 3 decimales para evitar problemas de precisión de punto flotante
+    // (ej. 0.19999999999999998 en lugar de 0.2 al leer de Supabase)
+    corregidas.forEach((w) => {
+      if (Number.isFinite(w.start)) w.start = Math.round(w.start * 1000) / 1000;
+      if (Number.isFinite(w.startTime)) w.startTime = Math.round(w.startTime * 1000) / 1000;
+      if (Number.isFinite(w.end)) w.end = Math.round(w.end * 1000) / 1000;
+    });
 
-  // 2. Ordenar por start ascendente
-  corregidas.sort((a, b) => {
-    const sa = Number(a.start ?? a.startTime ?? 0);
-    const sb = Number(b.start ?? b.startTime ?? 0);
-    return sa - sb;
-  });
-
-  // 3. Tiempos negativos → 0
-  corregidas.forEach((w, i) => {
-    const start = Number(w.start ?? w.startTime ?? 0);
-    if (start < -tolerancia) {
-      problemas.push({
-        palabra: w.text || w.word || `(${i + 1})`,
-        problema: "tiempo negativo",
-        sugerencia: "start = 0"
-      });
-      w.start = 0;
-      w.startTime = 0;
-    } else if (start < 0) {
-      w.start = 0;
-      w.startTime = 0;
-    }
-  });
-
-  // 4. Duración inválida (end <= start) → end = start + 0.15
-  const MIN_DUR = 0.05;
-  corregidas.forEach((w, i) => {
-    const start = Number(w.start ?? w.startTime ?? 0);
-    const end = Number(w.end ?? (start + 0.3));
-    if (!Number.isFinite(end) || end <= start + tolerancia) {
-      problemas.push({
-        palabra: w.text || w.word || `(${i + 1})`,
-        problema: "duración inválida",
-        sugerencia: `end = start + ${MIN_DUR}`
-      });
-      w.end = start + MIN_DUR;
-    }
-  });
-
-  // 5. Solapamiento con la palabra anterior → start = previo.end
-  for (let i = 1; i < corregidas.length; i++) {
-    const prevEnd = Number(corregidas[i - 1].end ?? (corregidas[i - 1].start ?? corregidas[i - 1].startTime ?? 0) + 0.3);
-    const currStart = Number(corregidas[i].start ?? corregidas[i].startTime ?? 0);
-    if (currStart < prevEnd - tolerancia) {
-      problemas.push({
-        palabra: corregidas[i].text || corregidas[i].word || `(${i + 1})`,
-        problema: "solapamiento con palabra anterior",
-        sugerencia: `start = ${prevEnd.toFixed(2)}`
-      });
-      corregidas[i].start = prevEnd;
-      corregidas[i].startTime = prevEnd;
-      // Reajustar end si quedó menor o igual al nuevo start
-      const currEnd = Number(corregidas[i].end ?? (currStart + 0.3));
-      if (currEnd <= prevEnd + tolerancia) {
-        corregidas[i].end = prevEnd + MIN_DUR;
-      }
-    }
-  }
-
-  // 6. Solapamiento con la palabra siguiente → end = siguiente.start
-  for (let i = 0; i < corregidas.length - 1; i++) {
-    const currEnd = Number(corregidas[i].end ?? (corregidas[i].start ?? corregidas[i].startTime ?? 0) + 0.3);
-    const nextStart = Number(corregidas[i + 1].start ?? corregidas[i + 1].startTime ?? 0);
-    if (currEnd > nextStart + tolerancia) {
-      problemas.push({
-        palabra: corregidas[i].text || corregidas[i].word || `(${i + 1})`,
-        problema: "solapamiento con palabra siguiente",
-        sugerencia: `end = ${nextStart.toFixed(2)}`
-      });
-      corregidas[i].end = nextStart;
-      // Asegurar que end siga siendo > start
+    // 1. Detectar orden desordenado ANTES de ordenar (comparar start de cada palabra con la anterior en el orden original)
+    for (let i = 1; i < corregidas.length; i++) {
+      const prevStart = Number(corregidas[i - 1].start ?? corregidas[i - 1].startTime ?? 0);
       const currStart = Number(corregidas[i].start ?? corregidas[i].startTime ?? 0);
-      if (corregidas[i].end <= currStart + tolerancia) {
-        corregidas[i].end = currStart + MIN_DUR;
-      }
-    }
-  }
-
-  // 7. Duración mínima visible por palabra (evita barras amontonadas o invisibles)
-  const MIN_WORD_DURATION = 0.2;
-  corregidas.forEach((w, i) => {
-    const start = Number(w.start ?? w.startTime ?? 0);
-    const end = Number(w.end ?? start + 0.3);
-    if (Number.isFinite(start) && Number.isFinite(end) && (end - start) < MIN_WORD_DURATION - tolerancia) {
-      problemas.push({
-        palabra: w.text || w.word || `(${i + 1})`,
-        problema: "duración muy corta",
-        sugerencia: `end = start + ${MIN_WORD_DURATION}`
-      });
-      w.end = start + MIN_WORD_DURATION;
-    }
-  });
-
-  // 8. Gap mínimo entre palabras consecutivas (evita barras pegadas visualmente)
-  const MIN_WORD_GAP = 0.05;
-  for (let i = 0; i < corregidas.length - 1; i++) {
-    const currEnd = Number(corregidas[i].end ?? (corregidas[i].start ?? corregidas[i].startTime ?? 0) + 0.3);
-    const nextStart = Number(corregidas[i + 1].start ?? corregidas[i + 1].startTime ?? 0);
-    const gap = nextStart - currEnd;
-    if (Number.isFinite(currEnd) && Number.isFinite(nextStart) && gap > tolerancia && gap < MIN_WORD_GAP - tolerancia) {
-      // Reducir end de la actual para dejar gap mínimo con la siguiente
-      const nuevoEnd = nextStart - MIN_WORD_GAP;
-      const currStart = Number(corregidas[i].start ?? corregidas[i].startTime ?? 0);
-      if (nuevoEnd > currStart + tolerancia) {
+      if (!Number.isFinite(currStart) || !Number.isFinite(prevStart)) continue;
+      if (currStart < prevStart - tolerancia) {
         problemas.push({
           palabra: corregidas[i].text || corregidas[i].word || `(${i + 1})`,
-          problema: "gap muy pequeño con siguiente",
-          sugerencia: `end = ${nuevoEnd.toFixed(2)}`
+          problema: "orden desordenado",
+          sugerencia: `start >= ${prevStart.toFixed(2)}`
         });
-        corregidas[i].end = nuevoEnd;
-      } else {
-        // Si no cabe gap sin dejar duración negativa, mover start de la siguiente
-        const nuevoStart = currEnd + MIN_WORD_GAP;
-        const nextEnd = Number(corregidas[i + 1].end ?? (nuevoStart + 0.3));
-        if (nextEnd > nuevoStart + tolerancia) {
-          problemas.push({
-            palabra: corregidas[i + 1].text || corregidas[i + 1].word || `(${i + 2})`,
-            problema: "gap muy pequeño con anterior",
-            sugerencia: `start = ${nuevoStart.toFixed(2)}`
-          });
-          corregidas[i + 1].start = nuevoStart;
-          corregidas[i + 1].startTime = nuevoStart;
+      }
+    }
+
+    // 2. Ordenar por start ascendente
+    corregidas.sort((a, b) => {
+      const sa = Number(a.start ?? a.startTime ?? 0);
+      const sb = Number(b.start ?? b.startTime ?? 0);
+      return sa - sb;
+    });
+
+    // 3. Tiempos negativos → 0
+    corregidas.forEach((w, i) => {
+      const start = Number(w.start ?? w.startTime ?? 0);
+      if (start < -tolerancia) {
+        problemas.push({
+          palabra: w.text || w.word || `(${i + 1})`,
+          problema: "tiempo negativo",
+          sugerencia: "start = 0"
+        });
+        w.start = 0;
+        w.startTime = 0;
+      } else if (start < 0) {
+        w.start = 0;
+        w.startTime = 0;
+      }
+    });
+
+    // 4. Duración inválida (end <= start) → end = start + 0.15
+    const MIN_DUR = 0.05;
+    corregidas.forEach((w, i) => {
+      const start = Number(w.start ?? w.startTime ?? 0);
+      const end = Number(w.end ?? (start + 0.3));
+      if (!Number.isFinite(end) || end <= start + tolerancia) {
+        problemas.push({
+          palabra: w.text || w.word || `(${i + 1})`,
+          problema: "duración inválida",
+          sugerencia: `end = start + ${MIN_DUR}`
+        });
+        w.end = start + MIN_DUR;
+      }
+    });
+
+    // 5. Solapamiento con la palabra anterior → start = previo.end
+    for (let i = 1; i < corregidas.length; i++) {
+      const prevEnd = Number(corregidas[i - 1].end ?? (corregidas[i - 1].start ?? corregidas[i - 1].startTime ?? 0) + 0.3);
+      const currStart = Number(corregidas[i].start ?? corregidas[i].startTime ?? 0);
+      if (currStart < prevEnd - tolerancia) {
+        problemas.push({
+          palabra: corregidas[i].text || corregidas[i].word || `(${i + 1})`,
+          problema: "solapamiento con palabra anterior",
+          sugerencia: `start = ${prevEnd.toFixed(2)}`
+        });
+        corregidas[i].start = prevEnd;
+        corregidas[i].startTime = prevEnd;
+        // Reajustar end si quedó menor o igual al nuevo start
+        const currEnd = Number(corregidas[i].end ?? (currStart + 0.3));
+        if (currEnd <= prevEnd + tolerancia) {
+          corregidas[i].end = prevEnd + MIN_DUR;
         }
       }
     }
+
+    // 6. Solapamiento con la palabra siguiente → end = siguiente.start
+    for (let i = 0; i < corregidas.length - 1; i++) {
+      const currEnd = Number(corregidas[i].end ?? (corregidas[i].start ?? corregidas[i].startTime ?? 0) + 0.3);
+      const nextStart = Number(corregidas[i + 1].start ?? corregidas[i + 1].startTime ?? 0);
+      if (currEnd > nextStart + tolerancia) {
+        problemas.push({
+          palabra: corregidas[i].text || corregidas[i].word || `(${i + 1})`,
+          problema: "solapamiento con palabra siguiente",
+          sugerencia: `end = ${nextStart.toFixed(2)}`
+        });
+        corregidas[i].end = nextStart;
+        // Asegurar que end siga siendo > start
+        const currStart = Number(corregidas[i].start ?? corregidas[i].startTime ?? 0);
+        if (corregidas[i].end <= currStart + tolerancia) {
+          corregidas[i].end = currStart + MIN_DUR;
+        }
+      }
+    }
+
+    // 7. Duración mínima visible por palabra (evita barras amontonadas o invisibles)
+    const MIN_WORD_DURATION = 0.2;
+    corregidas.forEach((w, i) => {
+      const start = Number(w.start ?? w.startTime ?? 0);
+      const end = Number(w.end ?? start + 0.3);
+      if (Number.isFinite(start) && Number.isFinite(end) && (end - start) < MIN_WORD_DURATION - tolerancia) {
+        problemas.push({
+          palabra: w.text || w.word || `(${i + 1})`,
+          problema: "duración muy corta",
+          sugerencia: `end = start + ${MIN_WORD_DURATION}`
+        });
+        w.end = start + MIN_WORD_DURATION;
+      }
+    });
+
+    // 8. Gap mínimo entre palabras consecutivas (evita barras pegadas visualmente)
+    const MIN_WORD_GAP = 0.05;
+    for (let i = 0; i < corregidas.length - 1; i++) {
+      const currEnd = Number(corregidas[i].end ?? (corregidas[i].start ?? corregidas[i].startTime ?? 0) + 0.3);
+      const nextStart = Number(corregidas[i + 1].start ?? corregidas[i + 1].startTime ?? 0);
+      const gap = nextStart - currEnd;
+      if (Number.isFinite(currEnd) && Number.isFinite(nextStart) && gap > tolerancia && gap < MIN_WORD_GAP - tolerancia) {
+        // Reducir end de la actual para dejar gap mínimo con la siguiente
+        const nuevoEnd = nextStart - MIN_WORD_GAP;
+        const currStart = Number(corregidas[i].start ?? corregidas[i].startTime ?? 0);
+        if (nuevoEnd > currStart + tolerancia) {
+          problemas.push({
+            palabra: corregidas[i].text || corregidas[i].word || `(${i + 1})`,
+            problema: "gap muy pequeño con siguiente",
+            sugerencia: `end = ${nuevoEnd.toFixed(2)}`
+          });
+          corregidas[i].end = nuevoEnd;
+        } else {
+          // Si no cabe gap sin dejar duración negativa, mover start de la siguiente
+          const nuevoStart = currEnd + MIN_WORD_GAP;
+          const nextEnd = Number(corregidas[i + 1].end ?? (nuevoStart + 0.3));
+          if (nextEnd > nuevoStart + tolerancia) {
+            problemas.push({
+              palabra: corregidas[i + 1].text || corregidas[i + 1].word || `(${i + 2})`,
+              problema: "gap muy pequeño con anterior",
+              sugerencia: `start = ${nuevoStart.toFixed(2)}`
+            });
+            corregidas[i + 1].start = nuevoStart;
+            corregidas[i + 1].startTime = nuevoStart;
+          }
+        }
+      }
+    }
+
+    if (problemas.length === 0) {
+      return { words: corregidas, problemas: [] };
+    }
   }
 
+  // No convergió tras MAX_ITER iteraciones. Devolvemos lo mejor que se pudo corregir
+  // y los problemas restantes para que el llamante los vea.
   return { words: corregidas, problemas };
 }
 
@@ -2397,6 +2408,10 @@ function flattenKaraokeWords(lyrics) {
       });
     });
   });
+
+  // Ordenar globalmente por start para evitar que "orden desordenado" reaparezca
+  // solo por el orden en que vienen los segmentos guardados en Supabase.
+  out.sort((a, b) => a.start - b.start);
 
   return out;
 }
