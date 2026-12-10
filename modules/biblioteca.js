@@ -1474,15 +1474,17 @@ function parsearSyncTxt(texto) {
  * @returns {Promise<Array>} Array de resultados {success, id, error} por cada canción
  */
 export async function importCatalog() {
-  // Configuración desde index.html (window VITE_*)
-  const r2BaseUrl = window.VITE_CLOUDFLARE_R2_BASE_URL;
-  const supabaseUrl = window.VITE_SUPABASE_URL;
-  const supabaseAnonKey = window.VITE_SUPABASE_ANON_KEY;
+  return new Promise(async (resolve) => {
+    // Configuración desde index.html (window VITE_*)
+    const r2BaseUrl = window.VITE_CLOUDFLARE_R2_BASE_URL;
+    const supabaseUrl = window.VITE_SUPABASE_URL;
+    const supabaseAnonKey = window.VITE_SUPABASE_ANON_KEY;
 
-  if (!r2BaseUrl || !supabaseUrl || !supabaseAnonKey) {
-    toast("Configuración de Cloudflare R2 o Supabase no encontrada en index.html", "error");
-    return [];
-  }
+    if (!r2BaseUrl || !supabaseUrl || !supabaseAnonKey) {
+      toast("Configuración de Cloudflare R2 o Supabase no encontrada en index.html", "error");
+      resolve([]);
+      return;
+    }
 
   // Leer catálogo local
   let catalog;
@@ -1492,7 +1494,8 @@ export async function importCatalog() {
   } catch (e) {
     toast("No se pudo leer catalog.json", "error");
     console.error("Error reading catalog.json:", e);
-    return [];
+    resolve([]);
+    return;
   }
 
   // Helper: obtener Supabase client
@@ -1510,7 +1513,8 @@ export async function importCatalog() {
   const supa = getSupabase();
   if (!supa) {
     toast("No se pudo inicializar Supabase client", "error");
-    return [];
+    resolve([]);
+    return;
   }
 
   // Mapear tipo de archivo en Supabase
@@ -1626,7 +1630,7 @@ export async function importCatalog() {
             <source src="${audioUrl}" type="audio/mpeg">
           </audio>
           <label style="display:flex; align-items:center; font-size:0.8rem; color:#ccc;">
-            <input type="checkbox" class="song-select-checkbox" data-index="${i}" ${yaExiste ? 'disabled' : ''} style="margin-right:0.5rem; cursor:${yaExiste ? 'not-allowed' : 'pointer'}>
+            <input type="checkbox" class="song-select-checkbox" data-index="${i}" ${yaExiste ? 'disabled' : ''} style="margin-right:0.5rem; cursor:${yaExiste ? 'not-allowed' : 'pointer'};">
             Seleccionar
           </label>
         </div>
@@ -1658,17 +1662,33 @@ export async function importCatalog() {
     footer.style.gap = "0.5rem";
     footer.innerHTML = `
       <button id="cancel-import-btn" style="flex:1; padding:0.5rem 1rem; background:#555; border:none; color:#fff; border-radius:4px; cursor:pointer;">Cancelar</button>
-      <button id="confirm-import-btn" style="flex:1; padding:0.5rem 1rem; background:#00d4b1; border:none; color:#000; font-weight:bold; border-radius:4px; cursor:pointer;">Importar ${songs.length} canciones</button>
+      <div style="display:flex; align-items:center; gap:0.5rem;">
+        <span id="import-count-badge" style="font-size:0.75rem; color:#888; min-width:110px; text-align:right;">0 seleccionadas</span>
+        <button id="confirm-import-btn" style="padding:0.5rem 1rem; background:#00d4b1; border:none; color:#000; font-weight:bold; border-radius:4px; cursor:pointer;">Importar</button>
+      </div>
     `;
     modal.appendChild(footer);
 
+    // Función para cerrar el modal y cancelar la importación
+    const cerrarYCancelar = () => {
+      modal.remove();
+      window.removeEventListener("keydown", onKeyDown);
+      resolve([]);
+    };
+
+    // Tecla ESC para cancelar
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") cerrarYCancelar();
+    };
+    window.addEventListener("keydown", onKeyDown);
+
     // Close button
     const closeBtn = modal.querySelector("#close-preview-modal");
-    closeBtn.addEventListener("click", () => modal.remove());
+    closeBtn.addEventListener("click", cerrarYCancelar);
 
     // Cancel button
     const cancelBtn = modal.querySelector("#cancel-import-btn");
-    cancelBtn.addEventListener("click", () => modal.remove());
+    cancelBtn.addEventListener("click", cerrarYCancelar);
 
     // Confirm button - proceed with import of selected songs
     const confirmBtn = modal.querySelector("#confirm-import-btn");
@@ -1680,13 +1700,15 @@ export async function importCatalog() {
 
       if (selectedSongs.length === 0) {
         toast("Ninguna canción seleccionada para importar", "warning");
-        modal.remove();
+        cerrarYCancelar();
         return;
       }
 
       modal.remove();
+      window.removeEventListener("keydown", onKeyDown);
       // Proceed with importing selected songs using the existing upload logic
-      await importarCancionesSeleccionadas(selectedSongs);
+      const results = await importarCancionesSeleccionadas(selectedSongs);
+      resolve(results);
     });
 
     modal.addEventListener("click", (e) => {
@@ -1694,9 +1716,28 @@ export async function importCatalog() {
       if (e.target.classList.contains("catalog-song-preview")) {
         e.target.play().catch(() => {/* autoplay blocked, that's ok */});
       }
+      // Clic en el fondo (fuera del contenido) cierra el modal y cancela
+      if (e.target === modal) cerrarYCancelar();
     });
 
     document.body.appendChild(modal);
+
+    // Contador dinámico de canciones seleccionadas
+    const countBadge = modal.querySelector("#import-count-badge");
+    const updateCount = () => {
+      const checked = modal.querySelectorAll('.song-select-checkbox:checked').length;
+      countBadge.textContent = checked === 1 ? "1 seleccionada" : `${checked} seleccionadas`;
+      const confirmBtn = modal.querySelector("#confirm-import-btn");
+      if (confirmBtn) {
+        confirmBtn.disabled = checked === 0;
+        confirmBtn.style.opacity = checked === 0 ? "0.5" : "1";
+        confirmBtn.style.cursor = checked === 0 ? "not-allowed" : "pointer";
+      }
+    };
+    modal.addEventListener("change", (e) => {
+      if (e.target.classList.contains("song-select-checkbox")) updateCount();
+    });
+    updateCount();
   }
 
   // === NUEVA FUNCIÓN: Importar solo canciones seleccionadas ===
@@ -1706,10 +1747,78 @@ export async function importCatalog() {
     const results = [];
     const songs = selectedSongs; // ya es el array filtrado
 
-    for (const song of songs) {
+    // === Panel de progreso por canción ===
+    const progressPanel = document.createElement("div");
+    progressPanel.id = "import-progress-panel";
+    progressPanel.style.position = "fixed";
+    progressPanel.style.bottom = "10px";
+    progressPanel.style.right = "10px";
+    progressPanel.style.width = "340px";
+    progressPanel.style.maxHeight = "240px";
+    progressPanel.style.background = "rgba(20,20,20,0.95)";
+    progressPanel.style.border = "1px solid #444";
+    progressPanel.style.borderRadius = "8px";
+    progressPanel.style.padding = "10px";
+    progressPanel.style.color = "#fff";
+    progressPanel.style.fontFamily = "sans-serif";
+    progressPanel.style.fontSize = "0.85rem";
+    progressPanel.style.zIndex = "10000";
+    progressPanel.style.overflowY = "auto";
+    progressPanel.style.display = "none";
+    progressPanel.innerHTML = `
+      <div style="font-weight:bold; margin-bottom:6px; border-bottom:1px solid #444; padding-bottom:6px;">
+        Importando canciones…
+      </div>
+      <div id="import-progress-list"></div>
+    `;
+    document.body.appendChild(progressPanel);
+    const progressList = progressPanel.querySelector("#import-progress-list");
+
+    // Inicializar filas vacías para cada canción seleccionada
+    const progressRows = [];
+    songs.forEach((s, idx) => {
+      const row = document.createElement("div");
+      row.style.display = "flex";
+      row.style.alignItems = "center";
+      row.style.gap = "6px";
+      row.style.padding = "4px 0";
+      row.style.borderBottom = "1px solid #333";
+      row.innerHTML = `
+        <span style="width:20px; color:#888;">⏳</span>
+        <span style="flex:1; font-size:0.8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(s.title || s.id)}</span>
+        <span style="font-size:0.7rem; color:#888;">pendiente</span>
+      `;
+      progressList.appendChild(row);
+      progressRows.push(row);
+    });
+
+    const setProgreso = (idx, estado, mensaje) => {
+      const row = progressRows[idx];
+      if (!row) return;
+      const icon = estado === "ok" ? "✅" : estado === "error" ? "❌" : "⏳";
+      const color = estado === "ok" ? "#22c55e" : estado === "error" ? "#ef4444" : "#888";
+      const textoEstado = estado === "ok" ? "listo" : estado === "error" ? "error" : "procesando…";
+      row.children[0].textContent = icon;
+      row.children[0].style.color = color;
+      row.children[2].textContent = textoEstado;
+      row.children[2].style.color = color;
+      if (mensaje && estado !== "procesando") {
+        row.children[1].title = mensaje;
+      }
+      progressPanel.style.display = "block";
+    };
+
+    // Barras de progreso general
+    let completadas = 0;
+    const totalCanciones = songs.length;
+
+    for (let i = 0; i < songs.length; i++) {
+      const song = songs[i];
       const folder = song.folder;
+      setProgreso(i, "procesando", song.title || song.id);
       if (!folder) {
         results.push({ success: false, error: `Canción sin folder: ${song.id}`, title: song.title });
+        setProgreso(i, "error", "Sin folder");
         continue;
       }
 
@@ -1717,16 +1826,17 @@ export async function importCatalog() {
       // disponible al insertar en Supabase aunque no haya sync.txt.
       let gapOffsetMs = 0;
 
-      // PRIMER CHECK: Verificar que el archivo de audio existe
+      // PRIMER CHECK: Verificar que el archivo de audio existe y obtener su contenido
       console.log(`\n📁 Verificando archivo de audio: karaoke-catalog/${folder}/audio.mp3`);
-      const audioCheckResp = await fetch(`karaoke-catalog/${folder}/audio.mp3`);
-      if (!audioCheckResp.ok) {
-        const errTxt = await audioCheckResp.text().catch(() => "Sin respuesta");
+      const audioResp = await fetch(`karaoke-catalog/${folder}/audio.mp3`);
+      if (!audioResp.ok) {
+        const errTxt = await audioResp.text().catch(() => "Sin respuesta");
         console.error(`❌ Archivo de audio NO encontrado o inaccesible:`);
         console.error(`   URL: karaoke-catalog/${folder}/audio.mp3`);
-        console.error(`   Status: ${audioCheckResp.status}`);
+        console.error(`   Status: ${audioResp.status}`);
         console.error(`   Response: ${errTxt.substring(0, 200)}`);
-        results.push({ success: false, error: `Archivo de audio no encontrado: ${folder}/audio.mp3 (${audioCheckResp.status})`, title: song.title });
+        results.push({ success: false, error: `Archivo de audio no encontrado: ${folder}/audio.mp3 (${audioResp.status})`, title: song.title });
+        setProgreso(i, "error", "Audio no encontrado");
         continue;
       }
       console.log(`✅ Archivo de audio encontrado y accesible`);
@@ -1736,17 +1846,35 @@ export async function importCatalog() {
       const fileName = `${safeName}.mp3`;
       const r2Key = `audio_${audioFile}`; // prefijo que espera el worker
       const mimeType = "audio/mpeg";
+      const audioBuffer = await audioResp.arrayBuffer();
+
+      // Leer info.json para enriquecer metadata del registro
+      let infoMeta = {};
+      try {
+        const infoResp = await fetch(`karaoke-catalog/${folder}/info.json`);
+        if (infoResp.ok) {
+          infoMeta = await infoResp.json();
+          console.log(`📄 ${song.title}: info.json leído (${Object.keys(infoMeta).length} campos)`);
+        }
+      } catch (infoErr) {
+        console.warn(`⚠️ ${song.title}: no se pudo leer info.json:`, infoErr);
+      }
+
+      // Validar tamaño antes de subir (límite del worker de Cloudflare: 100 MB)
+      const MAX_BYTES = 100 * 1024 * 1024;
+      if (audioBuffer.byteLength > MAX_BYTES) {
+        const mb = Math.round(audioBuffer.byteLength / 1024 / 1024);
+        results.push({ success: false, error: `Archivo demasiado grande (${mb} MB, límite 100 MB)`, title: song.title });
+        setProgreso(i, "error", `Demasiado grande (${mb} MB)`);
+        continue;
+      }
 
       // 1. Subir a Cloudflare R2 usando el worker API
       try {
         const uploadUrl = `${r2BaseUrl}/api/upload?fileName=${encodeURIComponent(r2Key)}&mimeType=${encodeURIComponent(mimeType)}`;
         const fetchResp = await fetch(uploadUrl, {
           method: "POST",
-          body: await (async () => {
-            // Fetch the audio file from the local folder
-            const audioResp = await fetch(`karaoke-catalog/${audioFile}`);
-            return await audioResp.arrayBuffer();
-          })()
+          body: audioBuffer
         });
 
         if (!fetchResp.ok) {
@@ -1755,6 +1883,7 @@ export async function importCatalog() {
           console.error(`R2 upload error for ${song.title}:`, errTxt);
           console.error(`   Upload URL: ${uploadUrl}`);
           console.error(`   Audio fetch status: ${fetchResp.status}`);
+          setProgreso(i, "error", "Error subiendo a R2");
           continue;
         }
 
@@ -1762,6 +1891,7 @@ export async function importCatalog() {
         if (!uploadData || !uploadData.fileUrl) {
           results.push({ success: false, error: `R2 upload no retornó fileUrl para ${song.title}` });
           console.error(`❌ R2 upload sin fileUrl para ${song.title}`);
+          setProgreso(i, "error", "Sin fileUrl de R2");
           continue;
         }
 
@@ -1816,6 +1946,7 @@ export async function importCatalog() {
         if (cancionYaExiste(song.id, r2Key, fileUrl)) {
           console.log(`   ⏭️ ${song.title} ya estaba en la biblioteca, se omite inserción`);
           results.push({ success: true, id: null, title: song.title, skip: true });
+          setProgreso(i, "ok", "Ya existía");
           continue;
         }
 
@@ -1842,7 +1973,8 @@ export async function importCatalog() {
               folder: folder,
               syncFileUrl: syncFileUrl,
               syncFilePath: syncFilePath,
-              gapOffsetMs: gapOffsetMs
+              gapOffsetMs: gapOffsetMs,
+              ...infoMeta
             },
             date: new Date().toISOString()
           }).select();
@@ -1854,20 +1986,50 @@ export async function importCatalog() {
 
           // 4. Marcar como listo para karaoke
           results.push({ success: true, id: recordId, title: song.title });
+          setProgreso(i, "ok", "Importada");
+
+          // Registrar en existingSongs para detectar duplicados dentro de la misma sesión
+          existingSongs.push({
+            id: recordId,
+            name: baseName,
+            file_path: r2Key,
+            file_url: fileUrl,
+            metadata: { id: song.id }
+          });
 
           // Pequeña pausa para no saturar la red seguidas
           await new Promise(r => setTimeout(r, 200));
 
         } catch (supaErr) {
           console.error(`❌ Error guardando ${song.title} en Supabase:`, supaErr);
+          // Compensación: borrar archivos ya subidos a R2 para no dejar huérfanos
+          if (window.CloudflareStorage && typeof window.CloudflareStorage.deleteFileFromCloudflare === "function") {
+            try {
+              if (r2Key) {
+                await window.CloudflareStorage.deleteFileFromCloudflare(r2Key);
+                console.log(`🗑️ ${song.title}: audio huérfano borrado de R2 (${r2Key})`);
+              }
+              if (syncFilePath) {
+                await window.CloudflareStorage.deleteFileFromCloudflare(syncFilePath);
+                console.log(`🗑️ ${song.title}: sync huérfano borrado de R2 (${syncFilePath})`);
+              }
+            } catch (delErr) {
+              console.warn(`⚠️ ${song.title}: no se pudo borrar el huérfano de R2:`, delErr);
+            }
+          }
           results.push({ success: false, error: supaErr.message || "Error desconocido", title: song.title });
+          setProgreso(i, "error", supaErr.message || "Error de Supabase");
         }
 
       } catch (fetchErr) {
         console.error(`❌ Error subiendo ${song.title} a R2:`, fetchErr);
         results.push({ success: false, error: fetchErr.message || "Error desconocido", title: song.title });
+        setProgreso(i, "error", "Error de subida");
       }
     }
+
+    // Ocultar panel de progreso
+    progressPanel.style.display = "none";
 
     // Después de importar, invalidar el caché real del módulo y re-renderizar
     // la biblioteca. Los cachés (libraryCache, libraryListCache, etc.) son
@@ -1917,7 +2079,5 @@ export async function importCatalog() {
 
   // Mostrar preview de selección
   mostrarPreviewSeleccion();
-
-  // Devolver vacío por ahora - los resultados llegarán después del flujo de selección
-  return [];
+  });
 }
