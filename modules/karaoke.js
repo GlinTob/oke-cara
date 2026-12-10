@@ -10,6 +10,11 @@ import { loadVocalGateProcessor, createVocalGateNode } from "./worklets.js?v=5";
 import { getSelectedMicId, getPentagramTolerance } from "./config.js?v=9";
 import { midiToNoteName } from "./afinador.js?v=1";
 
+/** @typedef {{start:number, end:number, text:string, parte:string, midi:number, words:Word[]}} Segment */
+/** @typedef {{word:string, text:string, start:number, end:number, midi:number|null, parte:string}} Word */
+/** @typedef {{total:number, ok:number, text:string}} ScoreSlot */
+
+// Estado del monitor y dibujo
 let textSegments = [];
 let karaokeLoadedLyrics = [];
 let pitchHistory = [];
@@ -26,6 +31,7 @@ let smoothedPitchP2 = -1;
 let smoothedPitchSolo = -1;
 let karaokeDuoSplitMode = false;
 
+// Estado de grabación y audio
 let karaokeAudioController = null;
 let karaokeStream = null;
 let karaokeStream2 = null;
@@ -49,7 +55,6 @@ let scoreData = { P1: [], P2: [] };
 let karaokeChunks2 = [];
 let karaokeRecordedBlob2 = null;
 let karaokeMediaRecorder2 = null;
-let duoPitchTurn = 0;
 // Diagnóstico/endurecido dúo: P2 activo solo si su recorder arrancó de
 // verdad; combinado listo para Mezclar; watchdog por si un onstop no llega.
 let karaokeDuoP2Active = false;
@@ -70,11 +75,15 @@ let karaokeLoopSession = 0;
 // que un start en vuelo (await de play/resume/getUserMedia) no abra el micrófono
 // y quede grabando con la pestaña oculta.
 let karaokeStartSession = 0;
-let loopTick = 0;
+// Timestamp anterior para detectar seeks en la pista
+let lastSongTime = -1;
+// Cache de midiToY por región (clave: `${pTop}|${pBottom}|${staffMin}|${staffMax}`)
+const midiToYCache = new Map();
+
 let karaokeSelectedTrackBlob = null;
 let karaokeSelectedTrackName = "";
 let karaokeLoadedItem = null;
-let avatarCache = { P1: null, P2: null }; 
+let avatarCache = { P1: null, P2: null };
 let avatarImageCache = { P1: null, P2: null };
 // FIX #22: cachear el tema del escenario para no leer localStorage en cada
 // frame de drawKaraokeMonitor (rAF + localStorage = jank). Se actualiza con
@@ -127,6 +136,26 @@ function obtenerPaleta(hue = 0) {
     case "theme-retrowave": config = { fondo: "#1a1155", lineas: "rgba(255, 45, 149, 0.35)", etiquetas: "#00e5ff", barraFutura: "#3b0764", bordeFuturo: "#00e5ff", tamanoTexto: "17px" }; break;
   }
   return config;
+}
+
+/**
+ * Obtiene o crea la función midiToY cacheada para una región dada.
+ * @param {number} pTop
+ * @param {number} pBottom
+ * @param {number} staffMin
+ * @param {number} staffMax
+ * @returns {(midi:number)=>number}
+ */
+function getMidiToY(pTop, pBottom, staffMin, staffMax) {
+  const key = `${pTop}|${pBottom}|${staffMin}|${staffMax}`;
+  let fn = midiToYCache.get(key);
+  if (!fn) {
+    const pHeight = pBottom - pTop;
+    const range = staffMax - staffMin;
+    fn = (midi) => pTop + ((staffMax - Math.min(staffMax, Math.max(staffMin, midi > 0 ? midi : staffMin))) / range * pHeight);
+    midiToYCache.set(key, fn);
+  }
+  return fn;
 }
 
 export function drawKaraokeMonitor(currentTime, currentFreq, currentFreq2) {
@@ -193,26 +222,26 @@ function drawRegion(pTop, pBottom, pVal, pHist, filtro, etiqueta, paleta, curren
   const DOT_R = 9;
   const ctx = canvas.getContext("2d");
   const pHeight = pBottom - pTop;
-  const pixelsPerSecond = (canvas.width - 150) / 7;
+  // Ventana visible dinámica: 7 segundos por defecto, pero ajustada a la duración
+  // real de la pista si está disponible. Así las barras mantienen proporción temporal.
+  const track = $("karaokeTrack") || $("karaokeAudio") || $("audioKaraoke") || $("trackPlayer");
+  const trackDur = (track && Number.isFinite(track.duration) && track.duration > 0) ? track.duration : 0;
+  const visibleSeconds = trackDur > 7 ? Math.min(15, trackDur * 0.4) : 7;
+  const pixelsPerSecond = Math.max(1, (canvas.width - 150 - avatarBlockW) / visibleSeconds);
   const dynLineX = 130 + avatarBlockW;
   const pentagramStartX = 35 + avatarBlockW;
   const noteLabelsX = 28 + avatarBlockW;
 
   // FIX: escala del pentagrama sin medios tonos: solo las notas naturales de
-  // la escala de Do mayor, de C3 (48) a E5 (76). Los sostenidos/bemoles caen
+  // la escala de Do mayor, de C2 (36) a C6 (84). Los sostenidos/bemoles caen
   // entre líneas. Notas fuera del rango se pinzan a los extremos.
-  // FIX (pentagrama): rango ampliado a la escala completa (C2–C6) para que el
-  // cantante vea TODAS las notas en vez de quedarse pegado en la línea de C3.
   const MIN_MIDI = 36; // C2
   const MAX_MIDI = 84; // C6
   const MAJOR_NATURALS = [0, 2, 4, 5, 7, 9, 11];
-  // FIX (pentagrama): la escala completa se dibuja SIEMPRE sobre todo el rango
-  // amplio (C2–C6). Antes el rango se adaptaba a las notas y podía colapsar a un
-  // único valor (p. ej. solo E2), de modo que "la escala" no salía y solo se veía
-  // una nota en una sola línea.
+  // La escala completa se dibuja SIEMPRE sobre todo el rango amplio (C2–C6).
   const staffMin = MIN_MIDI;
   const staffMax = MAX_MIDI;
-  const midiToY = (midi) => pTop + ((staffMax - Math.min(staffMax, Math.max(staffMin, midi > 0 ? midi : staffMin))) / (staffMax - staffMin) * pHeight);
+  const midiToY = getMidiToY(pTop, pBottom, staffMin, staffMax);
 
   if (etiqueta) drawAvatarBlock(pTop, pBottom, etiqueta, avatarBlockW, ctx);
 
@@ -266,7 +295,10 @@ function drawRegion(pTop, pBottom, pVal, pHist, filtro, etiqueta, paleta, curren
         const x = dynLineX + (w.start - currentTime) * pixelsPerSecond;
         if (x < pentagramStartX) return;
         const y = midiToY(w.midi || seg.midi || 60);
-        const width = Math.max(25, (w.end - w.start) * pixelsPerSecond);
+        // Ancho proporcional REAL a la duración de la palabra.
+        // Mínimo 3px para legibilidad en sílabas muy cortas (ej. "a", "de").
+        const rawWidth = (w.end - w.start) * pixelsPerSecond;
+        const width = Math.max(3, rawWidth);
         const h = Math.max(10, pHeight / 14);
         const isPast = currentTime > w.end;
         const isActive = !isPast && currentTime >= w.start;
@@ -1350,10 +1382,10 @@ export async function startKaraokeRecording() {
       const source2 = karaokePitchDetectionAudioCtx.createMediaStreamSource(karaokeStream2);
       karaokeSplitAnalyser2 = karaokePitchDetectionAudioCtx.createAnalyser();
       karaokeSplitAnalyser2.fftSize = 2048;
-const pitchInputGain2 = karaokePitchDetectionAudioCtx.createGain();
-    pitchInputGain2.gain.value = 3;
-    source2.connect(pitchInputGain2);
-    pitchInputGain2.connect(karaokeSplitAnalyser2);
+      const pitchInputGain2 = karaokePitchDetectionAudioCtx.createGain();
+      pitchInputGain2.gain.value = 3;
+      source2.connect(pitchInputGain2);
+      pitchInputGain2.connect(karaokeSplitAnalyser2);
     }
 
     // Monitoreo opcional (apagado por defecto): escucharse mientras se canta.
@@ -1536,6 +1568,7 @@ const pitchInputGain2 = karaokePitchDetectionAudioCtx.createGain();
 
     karaokeLoopBusy = false;
     karaokeRecordingActive = true;
+    lastSongTime = -1; // reset seek detection
     // FIX #9: programar (no llamar en frío) para que la cadena respete el
     // token de sesión y un frame viejo en vuelo no duplique el loop.
     programarLoop(karaokeLoopSession);
@@ -1616,25 +1649,20 @@ async function loop(sesion = karaokeLoopSession) {
     }
     if (!trackPaused && track) delete track.dataset.pauseWarned;
 
-    // FIX #20 (entrecortado del mic): el MediaRecorder corre en el hilo
-    // principal y Chrome suelta tramas si el hilo está saturado. El análisis
-    // de pitch + repintado del canvas cada frame (~60fps) satura el hilo y la
-    // voz grabada sale entrecortada. Limitamos el trabajo pesado a ~30fps
-// (un frame sí, uno no): el monitor no nota la diferencia y la grabación
-// deja de laggear. El chequeo de finalizar grabación se mantiene siempre.
-    loopTick ^= 1;
-    const heavyFrame = (loopTick & 1) === 0;
-
-    // Dúo: detectar ambos micrófonos cada heavy-frame para que los rastros de
-    // P1 y P2 se actualicen al mismo ritmo (~30 fps). El worker de pitch
-    // corre en hilo aparte, así detectar dos mics por frame no satura el
-    // hilo principal y no afecta al MediaRecorder.
-    const detectP1ThisFrame = true;
-    const detectP2ThisFrame = karaokeDuoSplitMode;
+    // Detección de seek: si el tiempo salta más de 500ms, limpiar historial de pitch
+    // para evitar diagonales falsas en el rastro.
+    if (lastSongTime >= 0 && Math.abs(currentTime - lastSongTime) > 0.5) {
+      pitchHistory = [];
+      pitchHistoryP1 = [];
+      pitchHistoryP2 = [];
+      console.log(`🎤 Seek detectado (${lastSongTime.toFixed(2)}→${currentTime.toFixed(2)}): historial de pitch limpiado.`);
+    }
+    lastSongTime = currentTime;
 
     // Buffers reutilizados: antes se alocaba un Float32Array(2048) por frame
-    // (~30/s) presionando al GC y agravando el entrecortado del FIX #20.
-    if (heavyFrame && detectP1ThisFrame && karaokePitchDetectionAnalyser && karaokePitchDetectionAudioCtx && karaokeAudioController) {
+    // (~60/s) presionando al GC. Ahora corremos a 60fps fijos (sin loopTick)
+    // porque detectPitch corre en worker y no satura el hilo principal.
+    if (karaokePitchDetectionAnalyser && karaokePitchDetectionAudioCtx && karaokeAudioController) {
       try {
         const size = karaokePitchDetectionAnalyser.fftSize;
         if (!karaokePitchBuf1 || karaokePitchBuf1.length !== size) karaokePitchBuf1 = new Float32Array(size);
@@ -1646,7 +1674,7 @@ async function loop(sesion = karaokeLoopSession) {
       }
     }
 
-    if (heavyFrame && detectP2ThisFrame && karaokeSplitAnalyser2 && karaokePitchDetectionAudioCtx && karaokeAudioController) {
+    if (karaokeDuoSplitMode && karaokeSplitAnalyser2 && karaokePitchDetectionAudioCtx && karaokeAudioController) {
       try {
         const size2 = karaokeSplitAnalyser2.fftSize;
         if (!karaokePitchBuf2 || karaokePitchBuf2.length !== size2) karaokePitchBuf2 = new Float32Array(size2);
@@ -1657,17 +1685,15 @@ async function loop(sesion = karaokeLoopSession) {
       }
     }
 
-    if (heavyFrame) {
-      if (!karaokeDuoSplitMode) karaokePitchP2 = -1;
+    if (!karaokeDuoSplitMode) karaokePitchP2 = -1;
 
-      if (karaokeDuoSplitMode) updateDuoLevels();
-      else setBarWidth("karaokeMic1Level", karaokePitchDetectionAnalyser, [smoothedMic1], false);
+    if (karaokeDuoSplitMode) updateDuoLevels();
+    else setBarWidth("karaokeMic1Level", karaokePitchDetectionAnalyser, [smoothedMic1], false);
 
-      // Puntaje: solo mientras se graba (no en previsualización).
-      if (karaokeRecordingActive) {
-        accumulateScore("P1", currentTime, karaokePitchP1);
-        if (karaokeDuoSplitMode) accumulateScore("P2", currentTime, karaokePitchP2);
-      }
+    // Puntaje: solo mientras se graba (no en previsualización).
+    if (karaokeRecordingActive) {
+      accumulateScore("P1", currentTime, karaokePitchP1);
+      if (karaokeDuoSplitMode) accumulateScore("P2", currentTime, karaokePitchP2);
     }
 
     drawKaraokeMonitor(currentTime, karaokePitchP1, karaokePitchP2);
@@ -1777,6 +1803,7 @@ export function stopKaraokeRecording() {
 
   karaokeLoopBusy = false;
   karaokeRecordingActive = false;
+  lastSongTime = -1;
 
   const duoIndicator = $("karaokeDuoIndicator");
   if (duoIndicator) duoIndicator.style.display = "none";
@@ -1873,6 +1900,33 @@ export function syncKaraokeMonitor(currentTime) {
   // no-op para no tocar el DOM ni crear elementos innecesarios.
 }
 
+
+/**
+ * Cuenta sílabas aproximadas en una palabra (español).
+ * Usa grupos de vocales como proxy de sílabas.
+ * @param {string} word
+ * @returns {number}
+ */
+function countSyllables(word) {
+  const cleaned = word.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  // Grupos de vocales (incluye diptongos/hiptongos como una sílaba)
+  const matches = cleaned.match(/[aeiouáéíóúü]+/g);
+  return matches ? matches.length : 1;
+}
+
+/**
+ * Estima la duración de una palabra basada en sílabas, no en longitud de texto.
+ * @param {Word} w
+ * @param {number} totalSyllables
+ * @param {number} lineDuration
+ * @returns {number}
+ */
+function estimateWordDuration(w, totalSyllables, lineDuration) {
+  const syl = countSyllables(w.word || w.text || "");
+  // Mínimo 0.1s por sílaba, máximo proporcional
+  const baseDur = Math.max(0.1, (syl / Math.max(1, totalSyllables)) * lineDuration);
+  return baseDur;
+}
 
 function normalizeKaraokeSegments(rawSegments = []) {
   if (!Array.isArray(rawSegments)) return [];
@@ -2119,6 +2173,7 @@ function createSegmentFromWords(words) {
  * una línea a la vez, no toda la letra junta) y las palabras DENTRO de cada
  * renglón (para que el canvas pinte las barras y el teleprompter ilumine
  * palabra por palabra en su línea).
+ * Ahora usa estimación por sílabas en lugar de longitud de caracteres.
  */
 function ensureTextLineTimings(segments, totalDuration) {
   if (!Array.isArray(segments) || !segments.length) return segments;
@@ -2143,22 +2198,19 @@ function ensureTextLineTimings(segments, totalDuration) {
 
     let words = [];
     if (rawWords) {
-      const totalChars = rawWords.reduce((sum, w) => {
-        const txt = (w.text || w.word || "").trim();
-        return sum + Math.max(1, txt.length);
+      // Contar sílabas totales en la línea
+      const totalSyllables = rawWords.reduce((sum, w) => {
+        return sum + countSyllables(w.word || w.text || "");
       }, 0) || rawWords.length;
       let cursor = lineStart;
       words = rawWords.map((w, wi) => {
-        const txt = (w.text || w.word || "").trim();
-        const weight = Math.max(1, txt.length) / totalChars;
-        let wDur = (lineEnd - lineStart) * weight;
-        if (wi === rawWords.length - 1) wDur = Math.max(0.05, lineEnd - cursor);
+        const wDur = estimateWordDuration(w, totalSyllables, lineEnd - lineStart);
         const start = Math.round(cursor * 1000) / 1000;
         cursor += wDur;
         const end = Math.round(Math.min(lineEnd, cursor) * 1000) / 1000;
         return {
-          word: w.word || w.text || txt,
-          text: w.text || w.word || txt,
+          word: w.word || w.text || "",
+          text: w.text || w.word || "",
           start,
           end,
           midi: Number.isFinite(w.midi) ? w.midi : null,
@@ -2633,6 +2685,7 @@ function limpiarVariablesMonitor() {
   smoothedPitchP2 = -1;
   smoothedPitchSolo = -1;
   karaokeLoadedLyrics = [];
+  midiToYCache.clear();
 }
 
 window.syncKaraokeMonitor = syncKaraokeMonitor;
