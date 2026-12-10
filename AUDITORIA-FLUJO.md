@@ -123,8 +123,12 @@
 
 **Desync cursor visual - letra:**
 - El cursor/ resaltado de letra se basa en `currentTime` del elemento `<audio>` (línea 1581: `track.currentTime`) y en `drawKaraokeMonitor` → `drawLyricsBar` → `getActiveSegmentIndex()` (línea 477).
-- **Posible desincronización:** El bucle `loop` se ejecuta en `requestAnimationFrame` (~60fps), mientras que la actualización de `track.currentTime` está sincronizada con el clock de audio del elemento `<audio>`. Pequeños desfases de ~16-33ms son normales y no representan un bug, pero el resaltado de palabra activa se siente "un frame detrás" cuando la canción está pasando rápidamente.
-- El `loopTick` alternado significa que `detectPitch` se ejecuta cada otro frame. El valor de pitch (`karaokePitchP1/P2`) se suaviza con exponencial `PITCH_SMOOTH = 0.35` (línea 23), lo que añade un retraso de ~3 frames más. Esto es intencional para evitar que el punto del pentagrama "tiemble", pero contribuye al desfase visual entre la posición exacta de la letra y la indicación de pitch.
+- **[RESUELTO] Rastro sincronizado al tiempo de canción:** El rastro de voz ahora usa `currentTime` (tiempo del `<audio>`) en vez de `performance.now()` (reloj de pared), y la misma `pixelsPerSecond` que las barras de letra. Si la pestaña se congela, hace buffering o el usuario busca en el tema, el rastro se mantiene alineado con las letras.
+- **[RESUELTO] Rastro y punto usan el mismo pitch:** El historial empuja el pitch suavizado (`p1Smoothed`/`p2Smoothed`) en vez del crudo, así el rastro y el punto actual trazan exactamente la misma curva.
+- **[RESUELTO] Desvanecimiento del rastro:** `ctx.globalAlpha` ahora varía con la edad de la muestra (`0.75 * (1 - age / 2.2)`), dando sensación de dirección y eco en vez de línea sólida.
+- **[RESUELTO] Limpieza de historial:** `pitchHistory`, `pitchHistoryP1` y `pitchHistoryP2` se vacían al iniciar una nueva grabación (`startKaraokeRecording`), evitando rastros residuales de tomas previas.
+- **[RESUELTO] Dúo sin ping-pong:** Ambos micrófonos se detectan cada heavy-frame (ya no hay alternancia con `duoPitchTurn`), así los rastros de P1 y P2 se actualizan al mismo ritmo (~30 fps).
+- El `loopTick` alternado (`loopTick ^= 1`) sigue ejecutando `detectPitch` en ~30fps para evitar saturar el hilo principal y proteger al MediaRecorder (FIX #20). El suavizado exponencial `PITCH_SMOOTH = 0.35` se mantiene para evitar que el punto "tiemble".
 
 **Comportamiento de `shouldFinalize` (línea 1607):**
 - `const shouldFinalize = isRecording && trackEnded;` — Cuando la pista de karaoke termina, la grabación se auto-detiene. Esto es correcto y evita que la grabación continúe eternamente si el usuario no presiona "Detener". No hay fuga de memoria: el `AudioContext` se cierra (línea 1753-1754) y los tracks se detienen en `stopKaraokeRecording()`.
