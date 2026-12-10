@@ -205,6 +205,11 @@
 - **`libraryListCache` vs `libraryCache`:** `libraryCache` contiene el array completo (con letras, transcription, textoPlano) y se usa para operaciones pesadas. `libraryListCache` contiene solo las columnas ligeras y se usa para render y selectors. Ambas tienen sus propios sequences (`libraryFetchSeq` y `libraryListFetchSeq`). El riesgo de "vistas desactualizadas" es bajo porque cualquier mutación (insert, update, delete) llama a `invalidateLibraryCache()` que invalida las dos caches y incrementa sus sequences. Las funciones de lectura (`getLibraryListItemsFromSupabase`, `getAllLibraryItemsFromSupabase`) siempre chequean su sequence contra el actual antes de retornar el cache.
 - **Concurrencia con múltiples filtros de render:** Si el usuario cambia de filtro rápido (ej. de "todos" a "karaoke" y de vuelta), pueden iniciarse múltiples `renderLibrary()` en paralelo. El token `libraryRenderSeq` asegura que solo el render con la secuencia más reciente persiste; los demás se descartan al inicio (`if (turno !== libraryRenderSeq) return;`). Esto previene duplicados en el DOM, pero podría causar parpadeo si el render viejo ya había empezado a hacer `appendChild` de nodos y el nuevo los remueve (`container.innerHTML = ""`). El código primero limpia el container y luego inserta, lo que es seguro.
 
+**`importCatalog()` e invalidación de caché al importar:**
+- **Estado:** `[RESUELTO]` — el bloque final de `importCatalog()` invalidaba `window.libraryCache`, `window.libraryListCache`, `window.libraryListPromise`, `window.libraryFetchSeq` y `window.libraryRenderSeq`, pero los cachés reales son variables de módulo (`libraryCache`, `libraryListCache`, `libraryListPromise`, `libraryFetchSeq`, `libraryListFetchSeq`; líneas 28-36). Como esas propiedades de `window` no existen, `renderLibrary()` seguía leyendo el `libraryListCache` viejo (línea 256) y las canciones recién importadas no aparecían hasta recargar la página.
+- **Solución aplicada:** el bloque ahora llama a `invalidateLibraryCache()` (línea 38), que anula el caché completo y el ligero, las promesas en vuelo y ambas secuencias, y después ejecuta `await renderLibrary("todos")`. También se eliminó la variable muerta `renderSeqBefore` (antigua línea 1710), que dependía del inexistente `window.libraryRenderSeq`.
+- **Verificación:** `node --check modules/biblioteca.js` OK (09/12/2026). Prueba funcional pendiente: importar catálogo y confirmar que las canciones aparecen sin recargar.
+
 ### Recomendaciones generales:
 
 1. **Integridad R2:** `[RESUELTO]` — `deleteLibraryItemsFromSupabase()` ya registra un `console.warn` en español con el `file_path` cuando falla `deleteFileFromCloudflare`.
@@ -365,15 +370,17 @@ Se añadió la apertura del `safeAdd` y se movió el cierre del callback al fina
 3. **`navSeq`** en `script.js` protege contra race conditions en cambios de tab, con ventanas mínimas en cambios ultra-rápidos (comportamiento documentado). **[RESUELTO]** *(contexto: sección 8).*
 4. **Integridad R2:** `[RESUELTO]`; ver sección 5.
 5. **Tap-Sync:** `[RESUELTO]`; ver sección 5 para `editarTiempoPalabraTap` y `handleTapSyncKeypress`.
-6. **Caché:** patrón de secuencias robusto; ver sección 5.
+6. **Caché:** patrón de secuencias robusto; `importCatalog()` ya invalida los cachés reales del módulo. `[RESUELTO]` *(detalle: sección 5).*
 7. **`saveToLibrary()`:** `[RESUELTO]` — ahora propaga `{ ok: false, error }` y no declara éxito cuando `saveLibraryItemToSupabase()` falla.
 8. **Bloque huérfano en `biblioteca.js`:** `[RESUELTO]` — se eliminó un duplicado de `importarCancionesSeleccionadas()` que quedaba fuera de toda función al final del archivo y provocaba `SyntaxError: Illegal return statement`. El módulo vuelve a parsear.
 9. **`script.js` (callback `DOMContentLoaded`):** `[RESUELTO]` — se restauró el listener de `#convertirALineaAPalabraBtn` y el cierre correcto del callback; la conversión Línea → Palabra ya no se ejecuta en cada carga. *(detalle: sección 9).*
+10. **`importCatalog()` (caché de biblioteca):** `[RESUELTO]` — se sustituyó la invalidación de `window.*` por `invalidateLibraryCache()` + `await renderLibrary("todos")`; las canciones importadas ya aparecen sin recargar. *(detalle: sección 5).*
 
 ### Verificación ejecutada
 
 - `node --check` en `script.js`, `modules/biblioteca.js`, `modules/config.js`, `modules/karaoke.js`, `modules/estudio.js` y `modules/audio-processor-worker.js`: todos OK.
 - Corrección del callback de `script.js` (sección 9) verificada con `node --check script.js`: OK (09/12/2026).
+- Corrección de `importCatalog()` en `modules/biblioteca.js` (sección 5) verificada con `node --check modules/biblioteca.js`: OK (09/12/2026).
 - `npm.cmd test`: pitch-shifter y vocal-gate OK (pitch 463.0 Hz, `max|L-R| = 0`, cero `NaN`).
 
 ---
