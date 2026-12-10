@@ -2050,7 +2050,9 @@ function validarYCorregirTiempos(words, tolerancia = 0) {
         // Reducir end de la actual para dejar gap mínimo con la siguiente
         const nuevoEnd = nextStart - MIN_WORD_GAP;
         const currStart = Number(corregidas[i].start ?? corregidas[i].startTime ?? 0);
-        if (nuevoEnd > currStart + tolerancia) {
+        // Si reducir el end dejaría duración menor al mínimo visible (0.2s),
+        // mover el start de la siguiente palabra en lugar de comprimir la actual.
+        if (nuevoEnd - currStart >= MIN_WORD_DURATION - tolerancia) {
           problemas.push({
             palabra: corregidas[i].text || corregidas[i].word || `(${i + 1})`,
             problema: "gap muy pequeño con siguiente",
