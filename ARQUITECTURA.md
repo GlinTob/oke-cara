@@ -601,16 +601,16 @@
 - **Imports:** Ninguno (módulo raíz sin dependencias).
 - **Exports:**
   - `$(id)`: Selector rápido de elementos por ID.
-  - `safeAdd(id, event, handler)`: Registrador de listeners idempotente con almacenamiento débil.
+  - `safeAdd(id, event, handler, key = null)`: Registrador de listeners idempotente con almacenamiento débil y soporte opcional de clave explícita.
   - `confirmDialog(message, options)`: Diálogo modal de confirmación accesible que retorna `Promise<boolean>`.
   - `toast(msg, type = "info", ms = 3500)`: Sistema de alertas no bloqueantes en esquina inferior derecha.
 - **Funciones y Detalle Técnico:**
   - `$(id)`:
     - *Parámetros:* `id` (string).
     - *Retorna:* `document.getElementById(id)`.
-  - `safeAdd(id, event, handler)`:
+  - `safeAdd(id, event, handler, key = null)`:
     - *Propósito:* Garantizar idempotencia en el registro de event listeners sin duplicar handlers ante múltiples llamadas o navegación repetida.
-    - *Mecanismo:* Utiliza un `WeakMap` privado a nivel de módulo (`_safeAddRegistrado`). Para cada elemento DOM crea un `Set` con la clave `${event}::${handler?.name || handler?.toString?.() || "anon"}`. Si la clave ya existe, no vuelve a llamar a `addEventListener`.
+    - *Mecanismo:* Utiliza un `WeakMap` privado a nivel de módulo (`_safeAddRegistrado`). Para cada elemento DOM crea un `Set` con la clave `key || `${event}::${handler?.name || handler?.toString?.() || "anon"}`. Si la clave ya existe, no vuelve a llamar a `addEventListener`. Permite pasar una clave explícita opcional para evitar colisiones entre handlers anónimos.
     - *Estado que muta:* Inserta el elemento y la clave en el `WeakMap`.
   - `confirmDialog(message, { okText = "Aceptar", cancelText = "Cancelar", danger = false } = {})`:
     - *Propósito:* Reemplazo accesible y estilizado del `confirm()` nativo del navegador (el cual bloquea el hilo principal y falla en móviles/webviews).

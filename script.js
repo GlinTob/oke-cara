@@ -519,25 +519,25 @@ document.addEventListener("DOMContentLoaded", async () => {
       const r = startKaraokeRecording();
       if (r && typeof r.catch === "function") r.catch((e) => console.error("Error al iniciar karaoke:", e));
     }
-  });
+  }, "karaokeStartBtn_click");
   safeAdd("karaokeStopBtn", "click", async () => {
     const { stopKaraokeRecording } = await import("./modules/karaoke.js?v=18");
     if (typeof stopKaraokeRecording === "function") stopKaraokeRecording();
-  });
+  }, "karaokeStopBtn_click");
   safeAdd("karaokeRestartBtn", "click", async () => {
     const { restartKaraokeRecording } = await import("./modules/karaoke.js?v=18");
     if (typeof restartKaraokeRecording === "function") restartKaraokeRecording();
-  });
+  }, "karaokeRestartBtn_click");
   safeAdd("karaokeMixBtn", "click", async () => {
     const { mixKaraoke } = await import("./modules/karaoke.js?v=18");
     if (typeof mixKaraoke === "function") mixKaraoke();
-  });
+  }, "karaokeMixBtn_click");
 
   // --- EVENTOS AFINADOR ---
   safeAdd("convertirALineaAPalabraBtn", "click", async () => {
     const { convertirLineaAPalabra } = await import("./modules/estudio.js");
     if (typeof convertirLineaAPalabra === "function") convertirLineaAPalabra();
-  });
+  }, "convertirALineaAPalabraBtn_click");
 
   safeAdd("convertirKaraokesLineaAPalabraBtn", "click", async () => {
     console.log("🎼 [script.js] clic en convertir karaokes existentes");

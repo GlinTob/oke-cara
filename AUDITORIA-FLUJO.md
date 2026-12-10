@@ -390,7 +390,28 @@ Se añadió el token de secuencia `loadMicsSeq`:
 
 ---
 
-## 11. Resumen de hallazgos y estado
+## 11. Endurecimiento de `safeAdd()` con clave explícita en `utils.js` `[RESUELTO]`
+
+### Hallazgo
+`safeAdd(id, event, handler)` generaba la clave de idempotencia a partir de `${event}::${handler?.name || handler?.toString?.() || "anon"}`. Dos handlers anónimos idénticos o con el mismo nombre sobre el mismo elemento colisionaban: el segundo se descartaba en silencio y su acción nunca se ejecutaba.
+
+### Solución aplicada
+- Se actualizó `safeAdd` en `modules/utils.js` para aceptar un cuarto parámetro opcional `key = null`:
+  ```js
+  export function safeAdd(id, event, handler, key = null) {
+    // ...
+    const clave = key || `${event}::${handler?.name || handler?.toString?.() || "anon"}`;
+    // ...
+  }
+  ```
+- Se pasaron claves explícitas en los registros críticos de `script.js` donde se usan funciones anónimas (`karaokeStartBtn`, `karaokeStopBtn`, `karaokeRestartBtn`, `karaokeMixBtn`, `convertirALineaAPalabraBtn`).
+
+### Verificación
+- `node --check modules/utils.js` y `node --check script.js`: OK (09/12/2026).
+
+---
+
+## 12. Resumen de hallazgos y estado
 
 1. **AGENTS.md**: `vocal-gate-processor.js?v=2` corregido a `v3`; **[RESUELTO]** (verificado el 09/12/2026).
 2. **ARQUITECTURA.md**: `drawKaraokeMonitor`/`startKaraokeRecording`/`mixKaraoke` son exclusivas de `karaoke.js`; documentación corregida. **[RESUELTO]** *(detalle: sección 7).*
