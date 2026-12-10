@@ -3758,17 +3758,29 @@ export async function convertirKaraokesLineaAPalabraExistentes() {
       return;
     }
 
-    // Identificar los que están en modo línea (o sin modo definido)
-    const enModoLinea = karaokes.filter((k) =>
-      String(k.tapModeStyle || "").toLowerCase() === "linea" || !k.tapModeStyle
-    );
-    const yaPalabra = karaokes.length - enModoLinea.length;
+    // Identificar los que están en modo línea (o sin modo definido) y los que
+    // ya están en modo palabra.
+    const enModoLinea = [];
+    const enModoPalabra = [];
+    karaokes.forEach((k) => {
+      const modo = String(k.tapModeStyle || "").toLowerCase();
+      if (modo === "linea" || !k.tapModeStyle) enModoLinea.push(k);
+      else enModoPalabra.push(k);
+    });
+
+    // Los karaokes antiguos (ya convertidos a palabras) pueden volver a pasar
+    // por el filtro de segmentación actual: sus palabras se vuelven a repartir
+    // sobre el tramo cantado con el mismo algoritmo que usa la conversión.
+    const chkRefiltrar = $("reprocesarKaraokesPalabraChk");
+    const refiltrarPalabra = !!chkRefiltrar?.checked;
+
+    const aConvertir = refiltrarPalabra ? karaokes.slice() : enModoLinea.slice();
 
     const voces = (todos || []).filter((it) =>
       it && it.type === "voz" && (it.file_url || it.audioBlob)
     );
 
-    const plan = enModoLinea.map((karaoke) => ({
+    const plan = aConvertir.map((karaoke) => ({
       karaoke,
       voz: encontrarVozParaKaraoke(karaoke, voces)
     }));
@@ -3785,7 +3797,7 @@ export async function convertirKaraokesLineaAPalabraExistentes() {
         <strong>📊 Resumen:</strong><br>
         Total karaokes: ${karaokes.length}<br>
         🔄 En modo Línea (a convertir): ${enModoLinea.length}<br>
-        ✅ Ya en modo Palabra: ${yaPalabra}<br>
+        ♻️ Ya en modo Palabra: ${enModoPalabra.length}${refiltrarPalabra ? " (vuelven a pasar por el filtro)" : " (no se tocan)"}<br>
         🎤 Con voz emparejada: ${conVoz}<br>
         ⚠️ Sin voz emparejada: ${sinVoz}
       `;
@@ -3811,10 +3823,12 @@ export async function convertirKaraokesLineaAPalabraExistentes() {
     const continuar = await confirmDialog(
       `Se encontraron ${karaokes.length} karaokes guardados.\n\n` +
       `🔄 ${enModoLinea.length} están en modo Línea (o sin modo definido).\n` +
-      `✅ ${conVoz} tienen una voz emparejada para analizar.\n` +
-      `⚠️ ${sinVoz} no tienen voz emparejada.\n` +
-      `✅ Ya están en modo Palabra: ${yaPalabra}.\n\n` +
-      `¿Convertir los ${enModoLinea.length} karaokes de línea a palabra?`,
+      (refiltrarPalabra
+        ? `♻️ ${enModoPalabra.length} ya están en modo Palabra y volverán a pasar por el filtro.\n`
+        : `✅ ${enModoPalabra.length} ya están en modo Palabra (no se tocarán).\n`) +
+      `🎤 ${conVoz} tienen una voz emparejada para analizar.\n` +
+      `⚠️ ${sinVoz} no tienen voz emparejada.\n\n` +
+      `¿Procesar ${aConvertir.length} karaokes?`,
       { okText: "Sí, convertir", cancelText: "Cancelar" }
     );
 
