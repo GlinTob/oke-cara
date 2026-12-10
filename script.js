@@ -25,6 +25,8 @@ let currentTabId = null;
 let navSeq = 0;
 // Inits que registran listeners: una sola vez (re-entrar duplicaba handlers).
 const tabsIniciados = new Set();
+// Bloqueo de doble clic en importación de catálogo
+let importandoCatalogo = false;
 window.supabaseReady = false;
 
 // Limpieza entre pestañas: es "best-effort" (los destroys son idempotentes, pero
@@ -614,7 +616,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   safeAdd("importCatalogBtn", "click", async () => {
     const btn = $("importCatalogBtn");
     if (!btn) return;
+    if (importandoCatalogo) return; // Evita doble clic / importaciones concurrentes
     try {
+      importandoCatalogo = true;
       btn.disabled = true;
       btn.textContent = "Importando...";
       const { importCatalog } = await import("./modules/biblioteca.js?v=4");
@@ -635,6 +639,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         btn.disabled = false;
         btn.textContent = "Importar catálogo de canciones";
       }
+    } finally {
+      importandoCatalogo = false;
     }
   });
 
