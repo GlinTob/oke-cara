@@ -1,4 +1,4 @@
-import { $, toast, confirmDialog } from "./utils.js"; 
+﻿import { $, toast, confirmDialog } from "./utils.js"; 
 
 /** 
  * MÓDULO BIBLIOTECA — Gestor de Almacenamiento Remoto, Sincronización Supabase y Cargas R2
@@ -410,7 +410,12 @@ export async function deleteLibraryItemsFromSupabase(id) {
     }
     {
       const ok = await window.CloudflareStorage.deleteFileFromCloudflare(r2Key);
-      if (!ok) throw new Error("No se pudo eliminar el binario de R2; el registro se conserva para reintentar.");
+      if (!ok) {
+        // Log claro en español con el file_path afectado para detectar posibles
+        // archivos huérfanos en R2.
+        console.warn(`⚠️ Falló el borrado del binario en Cloudflare R2 (file_path: ${r2Key}). El registro se conserva para reintentar.`);
+        throw new Error("No se pudo eliminar el binario de R2; el registro se conserva para reintentar.");
+      }
       console.log(`Archivo binario eliminado de Cloudflare R2: ${r2Key}`);
     }
 
@@ -578,7 +583,8 @@ export async function saveLibraryItemToSupabase({ name, type, blob, transcriptio
 
 // FIX #10: contrato explícito { ok, item, error }. Antes retornaba undefined
 // en fallo y el llamador (mezcla karaoke) mostraba "✅ Guardado" igual, con el
-// botón clavado en deshabilitado.
+// botón clavado en deshabilitado. También se valida `result.ok` para no
+// declarar éxito cuando `saveLibraryItemToSupabase()` devolvió { ok:false }.
 export async function saveToLibrary(blob, options = {}) {
   if (!blob) {
     console.error("No hay audio para guardar");
@@ -594,7 +600,14 @@ export async function saveToLibrary(blob, options = {}) {
       metadata: { textoPlano: options.textoPlano || null }
     }); 
 
-        console.log("Guardado en biblioteca correctamente (Supabase + Cloudflare R2)");
+    if (!result || result.ok === false) {
+      const mensaje = result?.error || "No se pudo guardar el archivo en la biblioteca.";
+      console.error("No se pudo guardar en biblioteca:", mensaje);
+      toast("No se pudo guardar en la nube: " + mensaje, "error");
+      return { ok: false, error: mensaje };
+    }
+
+    console.log("Guardado en biblioteca correctamente (Supabase + Cloudflare R2)");
 
     const filtroActual = options.type || 'todos';
     await renderLibrary(filtroActual);
@@ -1427,7 +1440,10 @@ function parsearSyncTxt(texto) {
       const textoPalabra = partes.slice(3).join(" ").trim();
       const start = startDec / 10;
       const end = (startDec + durDec) / 10;
-      const midi = pitch > 0 ? pitch : null;
+      // El pitch del sync.txt (UltraStar) no es MIDI absoluto: se convierte
+      // sumando 60 (60 = C4). Valores < 36 se clampeaban a C2 en el pentagrama
+      // de karaoke.js, por eso todas las barras aparecían en C2.
+      const midi = Number.isFinite(pitch) ? Math.round(pitch + 60) : null;
       palabrasLinea.push({
         word: textoPalabra,
         start: start,
@@ -1503,7 +1519,6 @@ export async function importCatalog() {
     return "karaoke"; // por defecto todos los del catálogo son karaoke
   }
 
-  const results = [];
   const songs = catalog.songs || [];
 
   // Obtener canciones ya existentes en la biblioteca para evitar duplicados
@@ -1541,235 +1556,368 @@ export async function importCatalog() {
     return false;
   }
 
-  console.log("🔍 Importando", songs.length, "canciones del catálogo:");
-  songs.forEach((s, i) => {
-    console.log(`   ${i + 1}. "${s.title}" (${s.id}) -> folder: "${s.folder}"`);
-  });
-
-  // Contador para secuencia de render
-  const renderSeqBefore = window.libraryRenderSeq || 0;
-
-  for (const song of songs) {
-    const folder = song.folder;
-    if (!folder) {
-      results.push({ success: false, error: `Canción sin folder: ${song.id}`, title: song.title });
-      continue;
+  // === NUEVA INTERFASE: Preview y selección de catálogo ===
+  // Mostrar modal de preview con todas las canciones y permitir selección
+  function mostrarPreviewSeleccion() {
+    // Limpiar cualquier modal previo
+    const modalAnterior = document.getElementById("import-catalog-preview-modal");
+    if (modalAnterior) {
+      modalAnterior.remove();
     }
 
-    // gapOffsetMs se declara aquí (fuera del try del sync.txt) para que esté
-    // disponible al insertar en Supabase aunque no haya sync.txt.
-    let gapOffsetMs = 0;
+    // Crear modal
+    const modal = document.createElement("div");
+    modal.id = "import-catalog-preview-modal";
+    modal.style.position = "fixed";
+    modal.style.top = "0";
+    modal.style.left = "0";
+    modal.style.width = "100%";
+    modal.style.height = "100%";
+    modal.style.background = "rgba(0,0,0,0.85)";
+    modal.style.zIndex = "9999";
+    modal.style.display = "flex";
+    modal.style.flexDirection = "column";
+    modal.style.color = "#fff";
+    modal.style.fontFamily = "sans-serif";
 
-    // PRIMER CHECK: Verificar que el archivo de audio existe
-    console.log(`\n📁 Verificando archivo de audio: karaoke-catalog/${folder}/audio.mp3`);
-    const audioCheckResp = await fetch(`karaoke-catalog/${folder}/audio.mp3`);
-    if (!audioCheckResp.ok) {
-      const errTxt = await audioCheckResp.text().catch(() => "Sin respuesta");
-      console.error(`❌ Archivo de audio NO encontrado o inaccesible:`);
-      console.error(`   URL: karaoke-catalog/${folder}/audio.mp3`);
-      console.error(`   Status: ${audioCheckResp.status}`);
-      console.error(`   Response: ${errTxt.substring(0, 200)}`);
-      results.push({ success: false, error: `Archivo de audio no encontrado: ${folder}/audio.mp3 (${audioCheckResp.status})`, title: song.title });
-      continue;
-    }
-    console.log(`✅ Archivo de audio encontrado y accesible`);
+    // Header
+    const header = document.createElement("div");
+    header.style.padding = "1rem 1.5rem";
+    header.style.borderBottom = "1px solid #555";
+    header.style.display = "flex";
+    header.style.justifyContent = "space-between";
+    header.style.alignItems = "center";
+    header.innerHTML = `
+      <div>
+        <h2 style="margin:0; font-size:1.2rem;">Importar catálogo de canciones</h2>
+        <span style="font-size:0.8rem; color:#aaa;">Seleccione qué canciones importar</span>
+      </div>
+      <button id="close-preview-modal" style="background:none; border:none; color:#fff; font-size:1.5rem; cursor:pointer;">×</button>
+    `;
+    modal.appendChild(header);
 
-    const audioFile = `${folder}/audio.mp3`;
-    const safeName = song.id.replace(/[^a-zA-Z0-9]/g, "_");
-    const fileName = `${safeName}.mp3`;
-    const r2Key = `audio_${audioFile}`; // prefijo que espera el worker
-    const mimeType = "audio/mpeg";
+    // Body - lista de canciones
+    const body = document.createElement("div");
+    body.style.flex = "1";
+    body.style.overflowY = "auto";
+    body.style.padding = "1rem 1.5rem";
+    body.style.maxHeight = "calc(100vh - 150px)";
+    body.style.flex = "1";
 
-    // 1. Subir a Cloudflare R2 usando el worker API
-    try {
-      const uploadUrl = `${r2BaseUrl}/api/upload?fileName=${encodeURIComponent(r2Key)}&mimeType=${encodeURIComponent(mimeType)}`;
-      const fetchResp = await fetch(uploadUrl, {
-        method: "POST",
-        body: await (async () => {
-          // Fetch the audio file from the local folder
-          const audioResp = await fetch(`karaoke-catalog/${audioFile}`);
-          return await audioResp.arrayBuffer();
-        })()
-      });
+    // Build song items
+    const songItemsHtml = songs.map((s, i) => {
+      // Verificar si ya existe
+      const r2Key = `audio_${s.folder}/audio.mp3`;
+      const fileUrlPreview = `${window.VITE_CLOUDFLARE_R2_BASE_URL}/api/file/${r2Key}`;
+      const yaExiste = cancionYaExiste(s.id, r2Key, fileUrlPreview);
 
-      if (!fetchResp.ok) {
-        const errTxt = await fetchResp.text();
-        results.push({ success: false, error: `R2 upload failed for ${song.title}: ${errTxt}` });
-        console.error(`R2 upload error for ${song.title}:`, errTxt);
-        console.error(`   Upload URL: ${uploadUrl}`);
-        console.error(`   Audio fetch status: ${fetchResp.status}`);
+      // Generar preview de audio (usaremos un pequeño player)
+      const audioUrl = `karaoke-catalog/${s.folder}/audio.mp3`;
+      return `
+        <div class="catalog-song-item" style="margin-bottom:1rem; padding:0.75rem; border:1px solid #444; border-radius:4px; background:#222;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+            <span style="font-weight:bold; font-size:0.9rem;">${s.title}</span>
+            <span style="font-size:0.7rem; color:#888;">${s.artist}</span>
+          </div>
+          <div style="font-size:0.75rem; color:#aaa; margin-bottom:0.5rem;">
+            ${yaExiste ? '⚠️ Ya existe en la biblioteca (se omite al importar)' : '▶ Click para preview'}
+          </div>
+          <audio class="catalog-song-preview" data-index="${i}" style="width:100%; margin:0.5rem 0;">
+            <source src="${audioUrl}" type="audio/mpeg">
+          </audio>
+          <label style="display:flex; align-items:center; font-size:0.8rem; color:#ccc;">
+            <input type="checkbox" class="song-select-checkbox" data-index="${i}" ${yaExiste ? 'disabled' : ''} style="margin-right:0.5rem; cursor:${yaExiste ? 'not-allowed' : 'pointer'}>
+            Seleccionar
+          </label>
+        </div>
+      `;
+    }).join("");
+
+    body.innerHTML = `
+      <div style="flex:1; min-width:0;">
+        ${songItemsHtml}
+        <div style="margin-top:1rem; padding-top:1rem; border-top:1px solid #444;">
+          <div style="font-size:0.8rem; color:#aaa;">
+            ${songs.length} canción(es) en el catálogo
+          </div>
+          <div style="font-size:0.75rem; color:#888; margin-top:0.25rem;">
+            ${existingSongs.length > 0 ? `• ${existingSongs.length} ya en biblioteca` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    modal.appendChild(body);
+
+    // Footer with action buttons
+    const footer = document.createElement("div");
+    footer.style.padding = "1rem 1.5rem";
+    footer.style.borderTop = "1px solid #555";
+    footer.style.display = "flex";
+    footer.style.justifyContent = "flex-end";
+    footer.style.gap = "0.5rem";
+    footer.innerHTML = `
+      <button id="cancel-import-btn" style="flex:1; padding:0.5rem 1rem; background:#555; border:none; color:#fff; border-radius:4px; cursor:pointer;">Cancelar</button>
+      <button id="confirm-import-btn" style="flex:1; padding:0.5rem 1rem; background:#00d4b1; border:none; color:#000; font-weight:bold; border-radius:4px; cursor:pointer;">Importar ${songs.length} canciones</button>
+    `;
+    modal.appendChild(footer);
+
+    // Close button
+    const closeBtn = modal.querySelector("#close-preview-modal");
+    closeBtn.addEventListener("click", () => modal.remove());
+
+    // Cancel button
+    const cancelBtn = modal.querySelector("#cancel-import-btn");
+    cancelBtn.addEventListener("click", () => modal.remove());
+
+    // Confirm button - proceed with import of selected songs
+    const confirmBtn = modal.querySelector("#confirm-import-btn");
+    confirmBtn.addEventListener("click", async () => {
+      // Collect selected songs (exclude those already marked as yaExiste)
+      const selectedIndices = Array.from(document.querySelectorAll('.song-select-checkbox:checked'))
+        .map(cb => parseInt(cb.dataset.index));
+      const selectedSongs = songs.filter((_s, i) => selectedIndices.includes(i));
+
+      if (selectedSongs.length === 0) {
+        toast("Ninguna canción seleccionada para importar", "warning");
+        modal.remove();
+        return;
+      }
+
+      modal.remove();
+      // Proceed with importing selected songs using the existing upload logic
+      await importarCancionesSeleccionadas(selectedSongs);
+    });
+
+    modal.addEventListener("click", (e) => {
+      // Allow clicking the audio to play preview
+      if (e.target.classList.contains("catalog-song-preview")) {
+        e.target.play().catch(() => {/* autoplay blocked, that's ok */});
+      }
+    });
+
+    document.body.appendChild(modal);
+  }
+
+  // === NUEVA FUNCIÓN: Importar solo canciones seleccionadas ===
+  async function importarCancionesSeleccionadas(selectedSongs) {
+    console.log("🎯 Importando canciones seleccionadas:", selectedSongs.length);
+
+    const results = [];
+    const songs = selectedSongs; // ya es el array filtrado
+
+    for (const song of songs) {
+      const folder = song.folder;
+      if (!folder) {
+        results.push({ success: false, error: `Canción sin folder: ${song.id}`, title: song.title });
         continue;
       }
 
-      const uploadData = await fetchResp.json();
-      if (!uploadData || !uploadData.fileUrl) {
-        results.push({ success: false, error: `R2 upload no retornó fileUrl para ${song.title}` });
-        console.error(`❌ R2 upload sin fileUrl para ${song.title}`);
+      // gapOffsetMs se declara aquí (fuera del try del sync.txt) para que esté
+      // disponible al insertar en Supabase aunque no haya sync.txt.
+      let gapOffsetMs = 0;
+
+      // PRIMER CHECK: Verificar que el archivo de audio existe
+      console.log(`\n📁 Verificando archivo de audio: karaoke-catalog/${folder}/audio.mp3`);
+      const audioCheckResp = await fetch(`karaoke-catalog/${folder}/audio.mp3`);
+      if (!audioCheckResp.ok) {
+        const errTxt = await audioCheckResp.text().catch(() => "Sin respuesta");
+        console.error(`❌ Archivo de audio NO encontrado o inaccesible:`);
+        console.error(`   URL: karaoke-catalog/${folder}/audio.mp3`);
+        console.error(`   Status: ${audioCheckResp.status}`);
+        console.error(`   Response: ${errTxt.substring(0, 200)}`);
+        results.push({ success: false, error: `Archivo de audio no encontrado: ${folder}/audio.mp3 (${audioCheckResp.status})`, title: song.title });
         continue;
       }
+      console.log(`✅ Archivo de audio encontrado y accesible`);
 
-      const fileUrl = uploadData.fileUrl;
-      console.log(`✅ ${song.title} subido a R2: ${fileUrl}`);
+      const audioFile = `${folder}/audio.mp3`;
+      const safeName = song.id.replace(/[^a-zA-Z0-9]/g, "_");
+      const fileName = `${safeName}.mp3`;
+      const r2Key = `audio_${audioFile}`; // prefijo que espera el worker
+      const mimeType = "audio/mpeg";
 
-      // Leer y subir sync.txt (letra sincronizada)
-      let syncFileUrl = null;
-      let syncFilePath = null;
-      let lyricsSegments = [];
-      let textoPlano = "";
+      // 1. Subir a Cloudflare R2 usando el worker API
       try {
-        const syncResp = await fetch(`karaoke-catalog/${folder}/sync.txt`);
-        if (syncResp.ok) {
-          const syncTexto = await syncResp.text();
-          const syncKey = `sync_${folder}/sync.txt`;
-          const syncUploadResp = await fetch(
-            `${r2BaseUrl}/api/upload?fileName=${encodeURIComponent(syncKey)}&mimeType=${encodeURIComponent("text/plain")}`,
-            {
-              method: "POST",
-              body: await (async () => {
-                const enc = new TextEncoder();
-                return enc.encode(syncTexto).buffer;
-              })()
+        const uploadUrl = `${r2BaseUrl}/api/upload?fileName=${encodeURIComponent(r2Key)}&mimeType=${encodeURIComponent(mimeType)}`;
+        const fetchResp = await fetch(uploadUrl, {
+          method: "POST",
+          body: await (async () => {
+            // Fetch the audio file from the local folder
+            const audioResp = await fetch(`karaoke-catalog/${audioFile}`);
+            return await audioResp.arrayBuffer();
+          })()
+        });
+
+        if (!fetchResp.ok) {
+          const errTxt = await fetchResp.text();
+          results.push({ success: false, error: `R2 upload failed for ${song.title}: ${errTxt}` });
+          console.error(`R2 upload error for ${song.title}:`, errTxt);
+          console.error(`   Upload URL: ${uploadUrl}`);
+          console.error(`   Audio fetch status: ${fetchResp.status}`);
+          continue;
+        }
+
+        const uploadData = await fetchResp.json();
+        if (!uploadData || !uploadData.fileUrl) {
+          results.push({ success: false, error: `R2 upload no retornó fileUrl para ${song.title}` });
+          console.error(`❌ R2 upload sin fileUrl para ${song.title}`);
+          continue;
+        }
+
+        const fileUrl = uploadData.fileUrl;
+        console.log(`✅ ${song.title} subido a R2: ${fileUrl}`);
+
+        // Leer y subir sync.txt (letra sincronizada)
+        let syncFileUrl = null;
+        let syncFilePath = null;
+        let lyricsSegments = [];
+        let textoPlano = "";
+        try {
+          const syncResp = await fetch(`karaoke-catalog/${folder}/sync.txt`);
+          if (syncResp.ok) {
+            const syncTexto = await syncResp.text();
+            const syncKey = `sync_${folder}/sync.txt`;
+            const syncUploadResp = await fetch(
+              `${r2BaseUrl}/api/upload?fileName=${encodeURIComponent(syncKey)}&mimeType=${encodeURIComponent("text/plain")}`,
+              {
+                method: "POST",
+                body: await (async () => {
+                  const enc = new TextEncoder();
+                  return enc.encode(syncTexto).buffer;
+                })()
+              }
+            );
+            if (syncUploadResp.ok) {
+              const syncData = await syncUploadResp.json();
+              if (syncData && syncData.fileUrl) {
+                syncFileUrl = syncData.fileUrl;
+                syncFilePath = syncKey;
+                console.log(`✅ ${song.title} sync subido a R2: ${syncFileUrl}`);
+              }
+            } else {
+              const errTxt = await syncUploadResp.text().catch(() => "Sin respuesta");
+              console.warn(`⚠️ ${song.title}: error subiendo sync.txt a R2: ${errTxt}`);
             }
-          );
-          if (syncUploadResp.ok) {
-            const syncData = await syncUploadResp.json();
-            if (syncData && syncData.fileUrl) {
-              syncFileUrl = syncData.fileUrl;
-              syncFilePath = syncKey;
-              console.log(`✅ ${song.title} sync subido a R2: ${syncFileUrl}`);
-            }
+            // Parsear sincronización (incluye GAP offset de la intro)
+            const parseado = parsearSyncTxt(syncTexto);
+            lyricsSegments = parseado.segmentos;
+            textoPlano = parseado.textoPlano;
+            gapOffsetMs = parseado.gapOffsetMs || 0;
+            console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt (GAP ${gapOffsetMs} ms)`);
           } else {
-            const errTxt = await syncUploadResp.text().catch(() => "Sin respuesta");
-            console.warn(`⚠️ ${song.title}: error subiendo sync.txt a R2: ${errTxt}`);
+            console.warn(`⚠️ ${song.title}: no se encontró sync.txt (estado ${syncResp.status})`);
           }
-          // Parsear sincronización (incluye GAP offset de la intro)
-          const parseado = parsearSyncTxt(syncTexto);
-          lyricsSegments = parseado.segmentos;
-          textoPlano = parseado.textoPlano;
-          gapOffsetMs = parseado.gapOffsetMs || 0;
-          console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt (GAP ${gapOffsetMs} ms)`);
-        } else {
-          console.warn(`⚠️ ${song.title}: no se encontró sync.txt (estado ${syncResp.status})`);
-        }
-      } catch (syncErr) {
-        console.warn(`⚠️ ${song.title}: error leyendo sync.txt:`, syncErr);
-      }
-
-      // 2. Verificar si ya existe antes de insertar
-      if (cancionYaExiste(song.id, r2Key, fileUrl)) {
-        console.log(`   ⏭️ ${song.title} ya estaba en la biblioteca, se omite inserción`);
-        results.push({ success: true, id: null, title: song.title, skip: true });
-        continue;
-      }
-
-      // 3. Insertar registro en Supabase library
-      try {
-        // Normalizar nombre para la BD: "Título - Artista"
-        let baseName = `${song.title} - ${song.artist}`;
-        if (baseName.toLowerCase().endsWith(".mp3")) {
-          baseName = baseName.substring(0, baseName.length - 4);
+        } catch (syncErr) {
+          console.warn(`⚠️ ${song.title}: error leyendo sync.txt:`, syncErr);
         }
 
-        const { data, error } = await supa.from("library").insert({
-          name: baseName,
-          type: "karaoke",
-          file_url: fileUrl,
-          file_path: r2Key,
-          isSincronizada: true, // catálogo pre-sincronizado
-          tapModeStyle: "linea",
-          lyrics: lyricsSegments,
-          textoPlano: textoPlano,
-          metadata: {
-            artist: song.artist,
-            id: song.id,
-            folder: folder,
-            syncFileUrl: syncFileUrl,
-            syncFilePath: syncFilePath,
-            gapOffsetMs: gapOffsetMs
-          },
-          date: new Date().toISOString()
-        }).select();
+        // 2. Verificar si ya existe antes de insertar
+        if (cancionYaExiste(song.id, r2Key, fileUrl)) {
+          console.log(`   ⏭️ ${song.title} ya estaba en la biblioteca, se omite inserción`);
+          results.push({ success: true, id: null, title: song.title, skip: true });
+          continue;
+        }
 
-        if (error) throw error;
+        // 3. Insertar registro en Supabase library
+        try {
+          // Normalizar nombre para la BD: "Título - Artista"
+          let baseName = `${song.title} - ${song.artist}`;
+          if (baseName.toLowerCase().endsWith(".mp3")) {
+            baseName = baseName.substring(0, baseName.length - 4);
+          }
 
-        const recordId = data?.[0]?.id;
-        console.log(`✅ ${song.title} guardado en Supabase ID: ${recordId}`);
+          const { data, error } = await supa.from("library").insert({
+            name: baseName,
+            type: "karaoke",
+            file_url: fileUrl,
+            file_path: r2Key,
+            isSincronizada: true, // catálogo pre-sincronizado
+            tapModeStyle: "linea",
+            lyrics: lyricsSegments,
+            textoPlano: textoPlano,
+            metadata: {
+              artist: song.artist,
+              id: song.id,
+              folder: folder,
+              syncFileUrl: syncFileUrl,
+              syncFilePath: syncFilePath,
+              gapOffsetMs: gapOffsetMs
+            },
+            date: new Date().toISOString()
+          }).select();
 
-        // 4. Marcar como listo para karaoke
-        results.push({ success: true, id: recordId, title: song.title });
+          if (error) throw error;
 
-        // Pequeña pausa para no saturar la red seguidas
-        await new Promise(r => setTimeout(r, 200));
+          const recordId = data?.[0]?.id;
+          console.log(`✅ ${song.title} guardado en Supabase ID: ${recordId}`);
 
-      } catch (supaErr) {
-        console.error(`❌ Error guardando ${song.title} en Supabase:`, supaErr);
-        results.push({ success: false, error: supaErr.message || "Error desconocido", title: song.title });
-      }
+          // 4. Marcar como listo para karaoke
+          results.push({ success: true, id: recordId, title: song.title });
 
-    } catch (fetchErr) {
-      console.error(`❌ Error subiendo ${song.title} a R2:`, fetchErr);
-      results.push({ success: false, error: fetchErr.message || "Error desconocido", title: song.title });
-    }
-  }
+          // Pequeña pausa para no saturar la red seguidas
+          await new Promise(r => setTimeout(r, 200));
 
-  // Después de importar, invalidar cache y re-renderizar biblioteca
-  try {
-    // Invalidar caches de biblioteca (incrementar secuencia para forzar re-render)
-    window.libraryRenderSeq = (window.libraryRenderSeq || 0) + 1;
-    const nuevoSeq = window.libraryRenderSeq;
-    window.libraryCache = null;
-    window.libraryListCache = null;
-    window.libraryListPromise = null;
-    window.libraryFetchSeq = (window.libraryFetchSeq || 0) + 1;
+        } catch (supaErr) {
+          console.error(`❌ Error guardando ${song.title} en Supabase:`, supaErr);
+          results.push({ success: false, error: supaErr.message || "Error desconocido", title: song.title });
+        }
 
-    // Re-renderizar la biblioteca para que aparezcan los nuevos ítems (solo si la secuencia cambió)
-    if (typeof renderLibrary === "function") {
-      // Solo renderizar si no hay una sesión de render más reciente corriendo
-      if (window.libraryRenderSeq >= nuevoSeq) {
-        renderLibrary("todos");
+      } catch (fetchErr) {
+        console.error(`❌ Error subiendo ${song.title} a R2:`, fetchErr);
+        results.push({ success: false, error: fetchErr.message || "Error desconocido", title: song.title });
       }
     }
-    console.log(`✅ Biblioteca re-renderizada (secuencia: ${window.libraryRenderSeq})`);
-  } catch (renderErr) {
-    console.error("Error re-renderizando biblioteca:", renderErr);
-  }
 
-  // Resumen final
-  const successful = results.filter(r => r.success && !r.skip).length;
-  const total = songs.length;
-  const skipped = results.filter(r => r.skip).length;
-  console.log(`\n📊 Importación completada: ${successful}/${total} canción(es) nuevas importadas`);
-  if (skipped > 0) {
-    console.log(`   ${skipped} canción(es) ya estaban en la biblioteca (duplicados omitidos)`);
-  }
-  console.log("Resultados detallados:");
-  results.forEach(r => {
-    if (r.success && !r.skip) {
-      console.log(`   ✅ ${r.title} (ID: ${r.id})`);
-    } else if (r.skip) {
-      console.log(`   ⏭️ ${r.title} (ya existía)`);
-    } else {
-      console.log(`   ❌ ${r.title}: ${r.error}`);
+    // Después de importar, invalidar el caché real del módulo y re-renderizar
+    // la biblioteca. Los cachés (libraryCache, libraryListCache, etc.) son
+    // variables de módulo: asignar window.* no los invalida.
+    try {
+      invalidateLibraryCache();
+      if (typeof renderLibrary === "function") {
+        await renderLibrary("todos");
+      }
+      console.log("✅ Biblioteca re-renderizada tras la importación.");
+    } catch (renderErr) {
+      console.error("Error re-renderizando biblioteca:", renderErr);
     }
-  });
 
-  // Mostrar toast resumen
-  let msg = "";
-  let type = "ok";
-  if (successful === total) {
-    msg = `${successful}/${total} canción(es) importada(s) correctamente`;
-    type = "success";
-  } else if (successful > 0) {
-    msg = `${successful}/${total} canción(es) importada(s)`;
-    type = "ok";
-  } else if (skipped === total) {
-    msg = "Todas las canciones ya estaban en la biblioteca";
-    type = "info";
-  } else {
-    msg = "No se pudieron importar las canciones";
-    type = "error";
+    // Resumen final
+    const successful = results.filter(r => r.success && !r.skip).length;
+    const total = results.length;
+    const skipped = results.filter(r => r.skip).length;
+    console.log(`\n📊 Importación completada: ${successful}/${total} canción(es) nuevas importadas`);
+    if (skipped > 0) {
+      console.log(`   ${skipped} canción(es) ya estaban en la biblioteca (duplicados omitidos)`);
+    }
+    console.log("Resultados detallados:");
+    results.forEach(r => {
+      if (r.skip) {
+        console.log(`   ⏭️ ${r.title}: ya existía (omitida)`);
+      } else if (r.success) {
+        console.log(`   ✅ ${r.title}: éxito (ID: ${r.id})`);
+      } else {
+        console.log(`   ❌ ${r.title}: ${r.error}`);
+      }
+    });
+
+    // Toast de resumen
+    if (successful > 0) {
+      toast(`${successful} canción(es) importada(s) correctamente`, "success");
+    }
+    if (skipped > 0) {
+      toast(`${skipped} canción(es) ya estaban en la biblioteca`, "warning");
+    }
+    if (successful === 0 && skipped === 0 && total > 0) {
+      toast("No se pudieron importar las canciones", "error");
+    }
+
+    return results;
   }
-  if (total > 0) toast(msg, type);
 
-  return results;
+  // Mostrar preview de selección
+  mostrarPreviewSeleccion();
+
+  // Devolver vacío por ahora - los resultados llegarán después del flujo de selección
+  return [];
 }
