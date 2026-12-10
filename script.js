@@ -13,8 +13,6 @@ export const state = {
 // `estudio.js`. Ahora el botón consulta el estado real via `toggleAutoScrollEstudio()`
 // (que retorna el valor actualizado) para evitar desincronización en hot-reload
 // o reimportaciones del módulo.
-const allKaraokeThemes = ["theme-clasico", "theme-moderno", "theme-disco", "theme-acustico", "theme-fiesta", "theme-retrowave"];
-
 // ============================================
 // 🚀 ENRUTADOR DINÁMICO Y DESCARGA BAJO DEMANDA (LAZY IMPORT)
 // ============================================
@@ -29,6 +27,10 @@ let navSeq = 0;
 const tabsIniciados = new Set();
 window.supabaseReady = false;
 
+// Limpieza entre pestañas: es "best-effort" (los destroys son idempotentes, pero
+// si uno falla no debe bloquear la navegación). Se respalda con tokens: `navSeq`
+// (anti-carrera de navegación en showTab) y `karaokeStartSession` (invalida los
+// starts de karaoke en vuelo).
 async function cleanupTab(tabId) {
   try {
     if (tabId === "karaoke") {
@@ -320,19 +322,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.documentElement.setAttribute("data-theme", temaGuardado);
   document.body.setAttribute("data-theme", temaGuardado);
 
-  function applyKaraokeTheme() {
-    let theme = "theme-clasico";
-    try {
-      theme = localStorage.getItem("karaokeTrain_stage") || "theme-clasico";
-    } catch (e) {}
-    const monitor = $("karaokeLiveLyrics");
-    if (monitor) {
-      monitor.classList.remove(...allKaraokeThemes);
-      monitor.classList.add(theme);
-    }
-  }
-
-  applyKaraokeTheme();
+  // El tema del escenario de karaoke lo aplica karaoke.js directamente en el
+  // canvas (karaokeStageThemeCache); no existe un contenedor DOM de letras.
 
   const karaokePlayer = $("karaokeTrack") || $("trackPlayer");
   if (karaokePlayer) {
@@ -543,6 +534,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   // --- EVENTOS AFINADOR ---
+  safeAdd("convertirALineaAPalabraBtn", "click", async () => {
     const { convertirLineaAPalabra } = await import("./modules/estudio.js");
     if (typeof convertirLineaAPalabra === "function") convertirLineaAPalabra();
   });
@@ -657,3 +649,4 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   iniciarAplicacion();
+});
