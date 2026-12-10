@@ -117,21 +117,39 @@
 
 ### Hallazgos:
 
-**Alternancia de frames (`loopTick`):**
-- El `loopTick ^= 1` (línea 1620) alterna cada frame de `requestAnimationFrame` para ejecutar trabajo pesado (pitch detection) en ~30fps en lugar de 60fps. Esto aborda el FIX #20 que evitaba que el MediaRecorder se entrecortara por saturación del hilo principal.
-- **Cola de animation frames:** La función `programarLoop()` usa `requestAnimationFrame` con validación de sesión (línea 1578: `if (sesion !== karaokeLoopSession) return;`). Si el callback tarda más de un frame en ejecutarse (ej. `detectPitch` async awaiting al worker), el siguiente `requestAnimationFrame` programará una nueva ejecución, pero la bandera `karaokeLoopBusy` (línea 1579) impedirá que se ejecuten dos `loop()` concurrentes. En su lugar, se reprogramará recursivamente (línea 1580-1582). Esto previene acumulación en cola, pero puede introducir un ligero retardo de un frame si el worker tarda más de 16ms.
+**Alternancia de frames (`loopTick`) — ELIMINADA:**
+- El `loopTick ^= 1` alternaba cada frame de `requestAnimationFrame` para ejecutar trabajo pesado (pitch detection) en ~30fps en lugar de 60fps. Esto abordaba el FIX #20 que evitaba que el MediaRecorder se entrecortara por saturación del hilo principal.
+- **Estado:** `[RESUELTO]` — **Eliminada la alternancia**. Ahora el bucle corre a 60fps fijos. `detectPitch` se ejecuta en **cada frame** (tanto P1 como P2 en dúo) porque corre en worker (hilo aparte) y no satura el hilo principal. Se eliminó la variable `loopTick` y la lógica de "heavy frames". Esto mejora la fluidez visual del rastro y la respuesta del punto de pitch.
+
+**Seek-safe pitch history — IMPLEMENTADO:**
+- **Estado:** `[RESUELTO]` — Añadida variable `lastSongTime` (inicializada en -1). En cada frame de `loop()`, si `lastSongTime >= 0 && Math.abs(currentTime - lastSongTime) > 0.5`, se limpian `pitchHistory`, `pitchHistoryP1`, `pitchHistoryP2` y se logea: `🎤 Seek detectado: historial de pitch limpiado.` Esto evita diagonales falsas en el rastro cuando el usuario hace seek en la pista.
+
+**Ancho de barra proporcional real — IMPLEMENTADO:**
+- **Estado:** `[RESUELTO]` — En `drawRegion()`, cambiado `width = Math.max(25, (w.end - w.start) * pixelsPerSecond)` por `width = Math.max(3, (w.end - w.start) * pixelsPerSecond)`. El mínimo de 3px (antes 25px) permite que sílabas muy cortas ("a", "de", "la") tengan ancho proporcional a su duración real, manteniendo legibilidad.
+
+**Ventana visible dinámica — IMPLEMENTADO:**
+- **Estado:** `[RESUELTO]` — `pixelsPerSecond` ya no usa 7s hardcodeado. Ahora: `visibleSeconds = trackDur > 7 ? Math.min(15, trackDur * 0.4) : 7` y `pixelsPerSecond = (canvas.width - 150 - avatarBlockW) / visibleSeconds`. Se adapta a la duración real de la pista y al modo dúo (resta `avatarBlockW`).
+
+**Score separado del dibujo — IMPLEMENTADO:**
+- **Estado:** `[RESUELTO]` — `accumulateScore()` ya no se llama desde `drawRegion()` (dibujar modifica estado). Se llama exclusivamente desde `loop()` (hilo de actualización), manteniendo separación de responsabilidades.
+
+**Estimación de tiempos por sílabas — IMPLEMENTADO:**
+- **Estado:** `[RESUELTO]` — En `ensureTextLineTimings()`, la distribución de tiempos dentro de cada renglón usa `countSyllables(word)` (grupos de vocales normalizando tildes) y `estimateWordDuration()` en lugar de longitud de caracteres. Refleja mejor la duración fonética real.
+
+**Cache de midiToY — IMPLEMENTADO:**
+- **Estado:** `[RESUELTO]` — Añadido `midiToYCache` Map con clave `${pTop}|${pBottom}|${staffMin}|${staffMax}`. Función `getMidiToY()` retorna función cacheada, evitando recalcular LUT por frame.
 
 **Desync cursor visual - letra:**
-- El cursor/ resaltado de letra se basa en `currentTime` del elemento `<audio>` (línea 1581: `track.currentTime`) y en `drawKaraokeMonitor` → `drawLyricsBar` → `getActiveSegmentIndex()` (línea 477).
-- **[RESUELTO] Rastro sincronizado al tiempo de canción:** El rastro de voz ahora usa `currentTime` (tiempo del `<audio>`) en vez de `performance.now()` (reloj de pared), y la misma `pixelsPerSecond` que las barras de letra. Si la pestaña se congela, hace buffering o el usuario busca en el tema, el rastro se mantiene alineado con las letras.
+- El cursor/ resaltado de letra se basa en `currentTime` del elemento `<audio>` y en `drawKaraokeMonitor` → `drawLyricsBar` → `getActiveSegmentIndex()`.
+- **[RESUELTO] Rastro sincronizado al tiempo de canción:** El rastro de voz usa `currentTime` (tiempo del `<audio>`) en vez de `performance.now()`, y la misma `pixelsPerSecond` que las barras de letra. Si la pestaña se congela, hace buffering o el usuario busca en el tema, el rastro se mantiene alineado con las letras.
 - **[RESUELTO] Rastro y punto usan el mismo pitch:** El historial empuja el pitch suavizado (`p1Smoothed`/`p2Smoothed`) en vez del crudo, así el rastro y el punto actual trazan exactamente la misma curva.
-- **[RESUELTO] Desvanecimiento del rastro:** `ctx.globalAlpha` ahora varía con la edad de la muestra (`0.75 * (1 - age / 2.2)`), dando sensación de dirección y eco en vez de línea sólida.
-- **[RESUELTO] Limpieza de historial:** `pitchHistory`, `pitchHistoryP1` y `pitchHistoryP2` se vacían al iniciar una nueva grabación (`startKaraokeRecording`), evitando rastros residuales de tomas previas.
-- **[RESUELTO] Dúo sin ping-pong:** Ambos micrófonos se detectan cada heavy-frame (ya no hay alternancia con `duoPitchTurn`), así los rastros de P1 y P2 se actualizan al mismo ritmo (~30 fps).
-- El `loopTick` alternado (`loopTick ^= 1`) sigue ejecutando `detectPitch` en ~30fps para evitar saturar el hilo principal y proteger al MediaRecorder (FIX #20). El suavizado exponencial `PITCH_SMOOTH = 0.35` se mantiene para evitar que el punto "tiemble".
+- **[RESUELTO] Desvanecimiento del rastro:** `ctx.globalAlpha` varía con la edad de la muestra (`0.75 * (1 - age / 2.2)`), dando sensación de dirección y eco.
+- **[RESUELTO] Limpieza de historial:** `pitchHistory*` se vacían al iniciar nueva grabación (`startKaraokeRecording`), evitando rastros residuales.
+- **[RESUELTO] Dúo sin ping-pong:** Ambos micrófonos se detectan en cada frame (ya no hay alternancia con `duoPitchTurn`), así los rastros de P1 y P2 se actualizan al mismo ritmo (60 fps).
+- El suavizado exponencial `PITCH_SMOOTH = 0.35` se mantiene para evitar que el punto "tiemble".
 
-**Comportamiento de `shouldFinalize` (línea 1607):**
-- `const shouldFinalize = isRecording && trackEnded;` — Cuando la pista de karaoke termina, la grabación se auto-detiene. Esto es correcto y evita que la grabación continúe eternamente si el usuario no presiona "Detener". No hay fuga de memoria: el `AudioContext` se cierra (línea 1753-1754) y los tracks se detienen en `stopKaraokeRecording()`.
+**Comportamiento de `shouldFinalize`:**
+- `const shouldFinalize = isRecording && trackEnded;` — Cuando la pista de karaoke termina, la grabación se auto-detiene. Correcto y evita grabación infinita. No hay fuga de memoria: el `AudioContext` se cierra y los tracks se detienen en `stopKaraokeRecording()`.
 
 ---
 
@@ -462,6 +480,14 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
 10. **`importCatalog()` (caché de biblioteca):** `[RESUELTO]` — se sustituyó la invalidación de `window.*` por `invalidateLibraryCache()` + `await renderLibrary("todos")`; las canciones importadas ya aparecen sin recargar. *(detalle: sección 5).*
 11. **`loadAvailableMics()` (concurrencia):** `[RESUELTO]` — token `loadMicsSeq`; las llamadas viejas ya no pisan los `<select>` ni el botón de refresco. *(detalle: sección 10).*
 12. **Segmentación por palabras duplicada en `estudio.js`:** `[RESUELTO]` — `findLineVoicedSpan()` se eliminó y su lógica quedó unificada con la segmentación en `segmentarLineaPorValles()`; además los cortes se eligen sobre regiones de silencio por programación dinámica. Los karaokes antiguos en modo Palabra pueden volver a pasar por el filtro con la casilla `#reprocesarKaraokesPalabraChk`. *(detalle: sección 12).*
+13. **Bucle de renderizado karaoke.js (sección 4):** `[RESUELTO]` — 
+    - Eliminada alternancia `loopTick` (~30fps) → bucle a 60fps fijos; pitch detection en worker cada frame.
+    - Ancho de barra proporcional real: `Math.max(3, duración * pxPorSeg)` (antes `Math.max(25, ...)`).
+    - Ventana visible dinámica: `visibleSeconds` desde `track.duration`.
+    - Seek-safe pitch history: limpieza automática al detectar salto >500ms.
+    - Score separado del dibujo: `accumulateScore` en `loop()`, no en `drawRegion()`.
+    - Estimación por sílabas: `ensureTextLineTimings` usa `countSyllables` en vez de longitud de texto.
+    - Cache `midiToY` por región en `midiToYCache` Map.
 
 ### Verificación ejecutada
 
@@ -471,5 +497,8 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
 - Corrección de `loadAvailableMics()` en `modules/config.js` (sección 10) verificada con `node --check modules/config.js`: OK (09/12/2026).
 - Unificación de `segmentarLineaPorValles()` en `modules/estudio.js` (sección 12) verificada con `node --check modules/estudio.js`: OK (10/12/2026), más pruebas funcionales con audio sintético (60 semillas × 4 escenarios, 0 errores de asignación).
 - `npm.cmd test`: pitch-shifter y vocal-gate OK (pitch 463.0 Hz, `max|L-R| = 0`, cero `NaN`).
+- **Nuevas verificaciones karaoke.js (10/12/2026):**
+  - `node --check modules/karaoke.js`: OK.
+  - `npm.cmd test`: pitch-shifter y vocal-gate OK (pitch 463.0 Hz, `max|L-R| = 0`, cero `NaN`).
 
 ---
