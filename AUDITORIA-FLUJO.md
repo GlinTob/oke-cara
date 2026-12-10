@@ -363,7 +363,34 @@ Se añadió la apertura del `safeAdd` y se movió el cierre del callback al fina
 
 ---
 
-## 10. Resumen de hallazgos y estado
+## 10. Concurrencia de `loadAvailableMics()` en `config.js` `[RESUELTO]`
+
+### Hallazgo
+`loadAvailableMics()` (config.js, línea 607) no tenía guardia de concurrencia. Se invoca desde rutas que pueden solaparse:
+
+- `initSettings()` (config.js, línea 334).
+- `testMicrophone()` (config.js, línea 778), para refrescar los nombres tras pedir permiso.
+- `showTab("config")` (script.js, línea 130).
+- Carga inicial diferida (script.js, línea 645).
+- Botón `#refreshMicsBtn` (script.js, línea 577), sin `await`.
+
+Cada ejecución hace `selectEl.innerHTML = ""` y restaura la selección desde `localStorage`. Con dos llamadas en vuelo, la más lenta podía repoblar los `<select>` después de que el usuario eligiera otro micrófono, re-habilitar el botón antes de terminar o dejar la lista en un estado intermedio.
+
+### Solución aplicada
+Se añadió el token de secuencia `loadMicsSeq`:
+
+- Cada llamada captura `const mySeq = ++loadMicsSeq`.
+- Tras `await navigator.mediaDevices.enumerateDevices()`, si `mySeq !== loadMicsSeq`, la llamada vieja retorna sin tocar el DOM.
+- El `catch` también ignora errores de llamadas viejas para no reemplazar la lista de la llamada más reciente.
+- El `finally` solo re-habilita `#refreshMicsBtn` si la llamada es la más reciente.
+
+### Verificación
+- `node --check modules/config.js`: OK (09/12/2026).
+- Prueba funcional pendiente: cambiar rápido entre Config y otra pestaña, o pulsar refrescar mientras se enumera, y confirmar que la selección de micrófono no se pierde ni parpadea.
+
+---
+
+## 11. Resumen de hallazgos y estado
 
 1. **AGENTS.md**: `vocal-gate-processor.js?v=2` corregido a `v3`; **[RESUELTO]** (verificado el 09/12/2026).
 2. **ARQUITECTURA.md**: `drawKaraokeMonitor`/`startKaraokeRecording`/`mixKaraoke` son exclusivas de `karaoke.js`; documentación corregida. **[RESUELTO]** *(detalle: sección 7).*
@@ -375,12 +402,14 @@ Se añadió la apertura del `safeAdd` y se movió el cierre del callback al fina
 8. **Bloque huérfano en `biblioteca.js`:** `[RESUELTO]` — se eliminó un duplicado de `importarCancionesSeleccionadas()` que quedaba fuera de toda función al final del archivo y provocaba `SyntaxError: Illegal return statement`. El módulo vuelve a parsear.
 9. **`script.js` (callback `DOMContentLoaded`):** `[RESUELTO]` — se restauró el listener de `#convertirALineaAPalabraBtn` y el cierre correcto del callback; la conversión Línea → Palabra ya no se ejecuta en cada carga. *(detalle: sección 9).*
 10. **`importCatalog()` (caché de biblioteca):** `[RESUELTO]` — se sustituyó la invalidación de `window.*` por `invalidateLibraryCache()` + `await renderLibrary("todos")`; las canciones importadas ya aparecen sin recargar. *(detalle: sección 5).*
+11. **`loadAvailableMics()` (concurrencia):** `[RESUELTO]` — token `loadMicsSeq`; las llamadas viejas ya no pisan los `<select>` ni el botón de refresco. *(detalle: sección 10).*
 
 ### Verificación ejecutada
 
 - `node --check` en `script.js`, `modules/biblioteca.js`, `modules/config.js`, `modules/karaoke.js`, `modules/estudio.js` y `modules/audio-processor-worker.js`: todos OK.
 - Corrección del callback de `script.js` (sección 9) verificada con `node --check script.js`: OK (09/12/2026).
 - Corrección de `importCatalog()` en `modules/biblioteca.js` (sección 5) verificada con `node --check modules/biblioteca.js`: OK (09/12/2026).
+- Corrección de `loadAvailableMics()` en `modules/config.js` (sección 10) verificada con `node --check modules/config.js`: OK (09/12/2026).
 - `npm.cmd test`: pitch-shifter y vocal-gate OK (pitch 463.0 Hz, `max|L-R| = 0`, cero `NaN`).
 
 ---
