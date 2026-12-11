@@ -466,7 +466,49 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
 
 ---
 
-## 13. Resumen de hallazgos y estado
+## 13. Flujo de micrófono, pitch y dúo en `modules/karaoke.js` `[RESUELTO]`
+
+### Hallazgos y solución aplicada
+
+**Prioridad alta**
+
+1. **Medidores RMS sin memoria de suavizado:** `setBarWidth()` recibía `[smoothedMic1]`/`[smoothedMic2]`, un array nuevo en cada frame, por lo que el valor anterior se perdía. La barra solo reflejaba el 15 % del RMS del frame actual y el umbral `0.005` la apagaba casi siempre.
+   - **Solución:** estado persistente `micLevels = { mic1, mic2 }`; `setBarWidth()` recibe la clave (`"mic1"`/`"mic2"`) y acumula el suavizado 85/15. Las variables muertas `smoothedMic1/2` se eliminaron. `resetMicLevelBars()` apaga las barras al iniciar y al detener la toma.
+2. **Cambio de Modo Dúo a mitad de grabación:** apagarlo dejaba el recorder P2 vivo pero descartaba su blob; encenderlo dividía el monitor sin analyser ni recorder P2.
+   - **Solución:** `toggleKaraokeDuoSplitMode()` bloquea el cambio con `karaokeRecordingActive`, `karaokeStarting` (inicio en vuelo) o recorders activos, y muestra un toast. También resetea el suavizado de pitch (`resetPitchSmoothing()`).
+3. **Punto y rastro congelados al detener:** `stopKaraokeRecording()` no reiniciaba `karaokePitchP1/P2` ni el suavizado; el `timeupdate` repintaba con `-1`, pero `smoothPitch()` devolvía el último valor almacenado y dejaba el punto con la última nota.
+   - **Solución:** al detener se reinician pitch y suavizado y se repinta el monitor con `-1`. `startKaraokeRecording()` hace el mismo reinicio para que una toma nueva no herede el punto de la anterior.
+4. **`micCount` ignorado al abrir el mic 2:** se abría siempre que el `<select>` oculto tuviera un dispositivo guardado, aunque Config estuviera en «1 Cantante».
+   - **Solución:** `getMicCount()` en `config.js` (lee `#micCount` y usa `karaokeTrain_micCount` como respaldo). Karaoke abre el mic 2 solo si `micCount === "2"` o el Modo Dúo Split está activo. Con 2 cantantes sin split se avisa que el Mic 2 se graba pero solo se dibuja el Mic 1.
+
+**Prioridad media**
+
+5. **Suavizado de pitch en Hz (no logarítmico):** los graves se sentían más lentos que los agudos.
+   - **Solución:** el suavizado se aplica en MIDI (`hzToMidi` → media exponencial → `midiToHz`), manteniendo `PITCH_SMOOTH = 0.35`.
+6. **Punto retenido indefinidamente en silencio:** `smoothPitch()` devolvía `stored` siempre que el detector daba `-1`, así que el punto quedaba congelado y el rastro dibujaba una línea horizontal falsa.
+   - **Solución:** retención de `PITCH_HOLD_MS = 120` ms con `lastValidPitchMs`; pasada esa ventana se devuelve `-1` y `pushPitch` guarda `null`, lo que corta el trazo (`drawRegion` ya soporta `null`).
+7. **Micrófonos flojos por debajo del umbral del worker:** el worker descarta RMS `< 0.006`; un mic bajo podía no detectar pitch aunque hubiera voz.
+   - **Solución:** `boostQuietPitchBuffer()` aplica ganancia adaptativa **solo a la copia de análisis** (`karaokePitchBuf1/2`): si el RMS está entre `0.0015` y `0.006`, lleva el bloque a `0.01` con tope ×8. La grabación y el `AnalyserNode` de los medidores siguen crudos.
+
+**Prioridad baja**
+
+8. **Suavizado no reiniciado al alternar dúo:** `toggleKaraokeDuoSplitMode()` limpiaba los historiales pero no `smoothedPitchP1/P2`.
+   - **Solución:** `resetPitchSmoothing()` también limpia `lastValidPitchMs`; se eliminó la variable muerta `smoothedPitchSolo`.
+9. **Prueba de micrófono distinta a karaoke:** `testMicrophone()` usaba `autoGainControl: true` y una escala `rms * 300`.
+   - **Solución:** mismas constraints que karaoke (`autoGainControl: false`), `GainNode` ×3 para análisis y escala `rms * 220`, igual que el medidor de karaoke.
+10. **Redondeo MIDI inconsistente con el borde de la banda:** el color verde/ámbar usaba `Math.round(userMidi)`, así que cambiaba antes que el borde visible de `targetMidi ± tol`.
+    - **Solución:** el color usa el MIDI sin redondear; la banda se sigue dibujando desde `targetMidi ± tol` continuo.
+11. **Letras largas fuera del canvas:** `drawLyricsBar()` no limitaba el ancho del texto.
+    - **Solución:** `fillText(..., canvas.width - 40)` en la línea actual y en la siguiente.
+
+### Verificación
+- `node --check modules/karaoke.js`: OK (10/12/2026).
+- `node --check modules/config.js`: OK (10/12/2026).
+- No se modificaron worklets ni DSP; `npm.cmd test` no fue necesario (última ejecución OK el 10/12/2026).
+
+---
+
+## 14. Resumen de hallazgos y estado
 
 1. **AGENTS.md**: `vocal-gate-processor.js?v=2` corregido a `v3`; **[RESUELTO]** (verificado el 09/12/2026).
 2. **ARQUITECTURA.md**: `drawKaraokeMonitor`/`startKaraokeRecording`/`mixKaraoke` son exclusivas de `karaoke.js`; documentación corregida. **[RESUELTO]** *(detalle: sección 7).*
@@ -488,6 +530,13 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
     - Score separado del dibujo: `accumulateScore` en `loop()`, no en `drawRegion()`.
     - Estimación por sílabas: `ensureTextLineTimings` usa `countSyllables` en vez de longitud de texto.
     - Cache `midiToY` por región en `midiToYCache` Map.
+14. **Flujo de micrófono, pitch y dúo en `karaoke.js` (sección 13):** `[RESUELTO]` —
+    - Medidores: `micLevels` persistente; fin del suavizado que solo mostraba el 15 % del RMS. `resetMicLevelBars()` al iniciar/detener.
+    - Dúo: toggle bloqueado durante grabación/inicio en vuelo; reset de suavizado al alternar. Voz P2 ya no se pierde.
+    - Pitch: suavizado en MIDI + retención de 120 ms y limpieza en silencio; se reinicia al iniciar/detener para no dejar el punto congelado.
+    - Micrófonos flojos: `boostQuietPitchBuffer()` aplica ganancia solo a la copia de análisis (RMS 0.0015-0.006 → 0.01, tope ×8).
+    - `micCount`: `getMicCount()` en `config.js`; el mic 2 solo se abre con 2 cantantes o Modo Dúo Split. Aviso si hay 2 cantantes sin split.
+    - Prueba de micrófono alineada con karaoke (AGC off, ganancia ×3, escala ×220); color de banda sin redondear; `maxWidth` en letras.
 
 ### Verificación ejecutada
 
@@ -500,5 +549,9 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
 - **Nuevas verificaciones karaoke.js (10/12/2026):**
   - `node --check modules/karaoke.js`: OK.
   - `npm.cmd test`: pitch-shifter y vocal-gate OK (pitch 463.0 Hz, `max|L-R| = 0`, cero `NaN`).
+- **Flujo de micrófono, pitch y dúo (sección 13, 10/12/2026):**
+  - `node --check modules/karaoke.js`: OK.
+  - `node --check modules/config.js`: OK.
+  - Sin cambios en worklets/DSP: `npm.cmd test` no fue necesario (última ejecución OK).
 
 ---
