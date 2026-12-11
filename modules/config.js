@@ -710,6 +710,15 @@ export function getSelectedMicId(micNumber) {
   return select ? select.value : null;
 }
 
+// Cantidad de cantantes configurada (1 o 2). Karaoke la usa para no abrir el
+// mic 2 cuando Config está en "1 Cantante", aunque el <select> oculto conserve
+// un dispositivo guardado de una sesión anterior.
+export function getMicCount() {
+  const el = $("micCount");
+  if (el && (el.value === "1" || el.value === "2")) return el.value;
+  return safeGetItem("karaokeTrain_micCount") === "2" ? "2" : "1";
+}
+
 // Dificultad del pentagrama (karaoke): tolerancia en semitonos para que la
 // nota cuente como afinada. Siempre Fácil ±3 semitonos (única dificultad,
 // sin opciones de usuario; se usa internamente para el puntaje y la banda
@@ -781,10 +790,12 @@ export async function testMicrophone(micNumber) {
   try {
     const state = micTestState[micNumber];
     
-    // Igual que en karaoke: sin AEC/NS (recortan al segundo cantante) pero
-    // con AGC (sin él muchos mics quedan en ~-55 dBFS, inaudibles).
+    // Mismas constraints que karaoke: sin AEC/NS y SIN AGC (el AGC del
+    // navegador es un lazo lento que karaoke no usa al grabar). La ganancia
+    // ×3 de análisis se aplica más abajo para que la barra refleje el mismo
+    // nivel que el medidor y el detector de pitch de karaoke.
     state.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { deviceId: { exact: select.value }, echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+      audio: { deviceId: { exact: select.value }, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     });
 
     // Ya hay permiso: re-enumerar para mostrar los nombres reales.
@@ -798,7 +809,12 @@ export async function testMicrophone(micNumber) {
     const source = state.audioContext.createMediaStreamSource(state.stream);
     state.analyser = state.audioContext.createAnalyser();
     state.analyser.fftSize = 512;
-    source.connect(state.analyser);
+    // Misma ganancia ×3 que la ruta de análisis de karaoke. Solo afecta a la
+    // barra de prueba; el stream que se graba sigue crudo.
+    const analysisGain = state.audioContext.createGain();
+    analysisGain.gain.value = 3;
+    source.connect(analysisGain);
+    analysisGain.connect(state.analyser);
 
     // RMS temporal (como en karaoke): el promedio de bins de frecuencia
     // incluía bandas silenciosas y marcaba bajo aunque el mic funcionara.
@@ -815,7 +831,8 @@ export async function testMicrophone(micNumber) {
       let sum = 0;
       for (let i = 0; i < timeData.length; i++) sum += timeData[i] * timeData[i];
       const rms = Math.sqrt(sum / timeData.length);
-      const volume = Math.min(100, rms * 300);
+      // Misma escala que el medidor de karaoke (RMS con ganancia ×3, ×220).
+      const volume = Math.min(100, rms * 220);
 
       if (fill) fill.style.width = volume + "%";
     }

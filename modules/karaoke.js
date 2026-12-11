@@ -7,7 +7,7 @@ import { getLibraryItemsByIdFromSupabase, getLibraryItemsByTypeFromSupabase, sav
 // el hilo principal con mezclas largas.
 import { getAudioController } from "./audio-controller.js";
 import { loadVocalGateProcessor, createVocalGateNode } from "./worklets.js?v=5";
-import { getSelectedMicId, getPentagramTolerance } from "./config.js?v=9";
+import { getSelectedMicId, getMicCount, getPentagramTolerance } from "./config.js?v=9";
 import { midiToNoteName } from "./afinador.js?v=1";
 
 /** @typedef {{start:number, end:number, text:string, parte:string, midi:number, words:Word[]}} Segment */
@@ -26,9 +26,29 @@ let karaokePitchP2 = -1;
 // visual cuando la frecuencia fluctúa levemente entre frames). Valor 0-1,
 // mayor = más suave pero más lento al seguir la voz.
 const PITCH_SMOOTH = 0.35;
+// Retención corta: si el detector devuelve -1 en una consonante, el punto no
+// debe parpadear; si el silencio dura más, se limpia para no dejar un punto
+// congelado ni un rastro horizontal falso.
+const PITCH_HOLD_MS = 120;
 let smoothedPitchP1 = -1;
 let smoothedPitchP2 = -1;
-let smoothedPitchSolo = -1;
+const lastValidPitchMs = { p1: 0, p2: 0 };
+
+function hzToMidi(freq) {
+  return 69 + 12 * Math.log2(freq / 440);
+}
+
+function midiToHz(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function resetPitchSmoothing() {
+  smoothedPitchP1 = -1;
+  smoothedPitchP2 = -1;
+  lastValidPitchMs.p1 = 0;
+  lastValidPitchMs.p2 = 0;
+}
+
 let karaokeDuoSplitMode = false;
 
 // Estado de grabación y audio
@@ -75,6 +95,10 @@ let karaokeLoopSession = 0;
 // que un start en vuelo (await de play/resume/getUserMedia) no abra el micrófono
 // y quede grabando con la pestaña oculta.
 let karaokeStartSession = 0;
+// Inicio en vuelo (await de play/resume/getUserMedia). El toggle de dúo debe
+// bloquearse también aquí: cambiar de modo a mitad del arranque deja la
+// decisión de abrir el mic 2 desincronizada con los analysers/recorders.
+let karaokeStarting = false;
 // Timestamp anterior para detectar seeks en la pista
 let lastSongTime = -1;
 // Cache de midiToY por región (clave: `${pTop}|${pBottom}|${staffMin}|${staffMax}`)
@@ -98,6 +122,16 @@ let karaokeStageThemeCache = "theme-clasico";
 window.karaokeMediaRecorder = null;
 
 export function toggleKaraokeDuoSplitMode() {
+  // Cambiar de modo a mitad de toma deja recorders/analysers desincronizados:
+  // al apagarlo, el recorder P2 sigue vivo pero su blob se descarta; al
+  // encenderlo, la UI divide el monitor sin analyser ni recorder P2.
+  const recActiva = (karaokeMediaRecorder && karaokeMediaRecorder.state !== "inactive") ||
+    (karaokeMediaRecorder2 && karaokeMediaRecorder2.state !== "inactive");
+  if (karaokeRecordingActive || karaokeStarting || recActiva) {
+    toast("Detén la grabación antes de cambiar el modo dúo.", "warn");
+    return;
+  }
+
   karaokeDuoSplitMode = !karaokeDuoSplitMode;
   const btn = $("karaokeDuoSplitToggleBtn");
   if (btn) {
@@ -114,6 +148,7 @@ export function toggleKaraokeDuoSplitMode() {
   pitchHistoryP2 = [];
   karaokePitchP1 = -1;
   karaokePitchP2 = -1;
+  resetPitchSmoothing();
 
   drawKaraokeMonitor(0, -1, -1);
 
@@ -167,15 +202,24 @@ export function drawKaraokeMonitor(currentTime, currentFreq, currentFreq2) {
   if (typeof currentFreq === "number") karaokePitchP1 = currentFreq;
   if (typeof currentFreq2 === "number") karaokePitchP2 = currentFreq2;
 
-  // Suavizado exponencial del punto de voz para reducir el temblor visual
-  // cuando la frecuencia fluctúa levemente entre frames.
-  const smoothPitch = (stored, current) => {
-    if (typeof current !== "number" || current <= 0) return stored;
-    if (stored < 0) return current;
-    return stored * (1 - PITCH_SMOOTH) + current * PITCH_SMOOTH;
+  // Suavizado exponencial en MIDI (escala logarítmica): suavizar Hz hacía que
+  // los graves se sintieran más lentos que los agudos. Si el detector devuelve
+  // -1, se retiene el último valor ~120 ms para no parpadear en consonantes;
+  // pasado ese tiempo se limpia para no dejar un punto congelado ni un rastro
+  // horizontal falso.
+  const smoothPitch = (storedHz, currentHz, key) => {
+    const now = performance.now();
+    if (typeof currentHz === "number" && currentHz > 0) {
+      lastValidPitchMs[key] = now;
+      if (!(storedHz > 0)) return currentHz;
+      const smoothedMidi = hzToMidi(storedHz) * (1 - PITCH_SMOOTH) + hzToMidi(currentHz) * PITCH_SMOOTH;
+      return midiToHz(smoothedMidi);
+    }
+    if (now - (lastValidPitchMs[key] || 0) > PITCH_HOLD_MS) return -1;
+    return storedHz;
   };
-  const p1Smoothed = smoothPitch(smoothedPitchP1, karaokePitchP1);
-  const p2Smoothed = smoothPitch(smoothedPitchP2, karaokePitchP2);
+  const p1Smoothed = smoothPitch(smoothedPitchP1, karaokePitchP1, "p1");
+  const p2Smoothed = smoothPitch(smoothedPitchP2, karaokePitchP2, "p2");
   smoothedPitchP1 = p1Smoothed;
   smoothedPitchP2 = p2Smoothed;
 
@@ -320,7 +364,10 @@ function drawRegion(pTop, pBottom, pVal, pHist, filtro, etiqueta, paleta, curren
         if (isPast) {
           barColor = "#4b5563";
         } else if (isActive && pVal > 0) {
-          const userMidi = Math.round(12 * Math.log2(pVal / 440) + 69);
+          // Sin redondear: la banda se dibuja desde targetMidi ± tol continuo;
+          // redondear el MIDI del usuario hacía que el color cambiara antes
+          // que el borde visible de la banda.
+          const userMidi = 12 * Math.log2(pVal / 440) + 69;
           const isCorrect = Math.abs(userMidi - targetMidi) <= tol;
           barColor = isCorrect ? "#22c55e" : "#f59e0b";
           strokeColor = "white";
@@ -548,27 +595,30 @@ function drawLyricsBar(canvas, ctx, currentTime) {
   ctx.fillStyle = "#facc15";
   ctx.font = "bold 30px Arial";
   ctx.textBaseline = "alphabetic";
-  ctx.fillText(seg.text || "", canvas.width / 2, canvas.height - 65);
+  // maxWidth evita que una línea larga se salga del canvas.
+  ctx.fillText(seg.text || "", canvas.width / 2, canvas.height - 65, canvas.width - 40);
 
   // Siguiente línea (opcional: un poco de contexto)
   const next = textSegments[currentIdx + 1];
   if (next) {
     ctx.fillStyle = "#94a3b8";
     ctx.font = "italic 20px Arial";
-    ctx.fillText(next.text || "", canvas.width / 2, canvas.height - 25);
+    ctx.fillText(next.text || "", canvas.width / 2, canvas.height - 25, canvas.width - 40);
   }
 }
 
 let meterBuf = null;
-let smoothedMic1 = 0;
-let smoothedMic2 = 0;
+// Estado persistente del suavizado por micrófono. Antes se pasaba un array
+// nuevo en cada frame ([smoothedMic1]), así que el valor anterior se perdía y
+// la barra solo mostraba el 15 % del RMS del frame actual.
+const micLevels = { mic1: 0, mic2: 0 };
 
 // Umbral mínimo: si el RMS está por debajo, tratamos como silencio absoluto
 // Ajusta este valor: 0.001 = mic muy silencioso, 0.01 = habitación ruidosa
 const MIC_SILENCE_THRESHOLD = 0.005;
 
 // Suavizado exponencial: 15% nuevo + 85% anterior = sube/ baja suave, sin parpadeo
-function setBarWidth(barId, analyser, smoothedRef, isDuo = false) {
+function setBarWidth(barId, analyser, levelKey, isDuo = false) {
   const bar = document.getElementById(barId);
   if (!bar || !analyser) return;
   if (!meterBuf || meterBuf.length !== analyser.fftSize) meterBuf = new Uint8Array(analyser.fftSize);
@@ -580,17 +630,57 @@ function setBarWidth(barId, analyser, smoothedRef, isDuo = false) {
     sum += v * v;
   }
   const newRms = Math.sqrt(sum / data.length);
-  // Suavizado exponencial (time constant ~4 frames a 60fps)
-  smoothedRef[0] = smoothedRef[0] * 0.85 + newRms * 0.15;
+  // Suavizado exponencial persistente (time constant ~4 frames a 60fps)
+  micLevels[levelKey] = micLevels[levelKey] * 0.85 + newRms * 0.15;
   // Si el nivel suavizado está por debajo del umbral, apagar barra (mínimo en dúo)
   const floor = isDuo ? 5 : 0;
-  const effectiveRms = smoothedRef[0] < MIC_SILENCE_THRESHOLD ? 0 : smoothedRef[0];
+  const effectiveRms = micLevels[levelKey] < MIC_SILENCE_THRESHOLD ? 0 : micLevels[levelKey];
   bar.style.width = Math.min(100, effectiveRms * 220 + floor) + "%";
 }
 
 function updateDuoLevels() {
-  setBarWidth("karaokeDuoMic1Level", karaokePitchDetectionAnalyser, [smoothedMic1], true);
-  setBarWidth("karaokeDuoMic2Level", karaokeSplitAnalyser2, [smoothedMic2], true);
+  setBarWidth("karaokeDuoMic1Level", karaokePitchDetectionAnalyser, "mic1", true);
+  setBarWidth("karaokeDuoMic2Level", karaokeSplitAnalyser2, "mic2", true);
+}
+
+// Al detener, el bucle deja de refrescar las barras y quedaban encendidas en
+// el último valor. Se reinician explícitamente (0 % en solitario, piso 5 % en dúo).
+function resetMicLevelBars() {
+  micLevels.mic1 = 0;
+  micLevels.mic2 = 0;
+  const bars = [
+    ["karaokeMic1Level", 0],
+    ["karaokeDuoMic1Level", 5],
+    ["karaokeDuoMic2Level", 5]
+  ];
+  for (const [id, width] of bars) {
+    const el = document.getElementById(id);
+    if (el) el.style.width = width + "%";
+  }
+}
+
+// Ganancia adaptativa SOLO para la copia de análisis. La grabación y el
+// AnalyserNode (medidores) siguen recibiendo la señal cruda. El worker
+// descarta RMS < 0.006; un micrófono flojo puede quedar por debajo aunque la
+// voz exista. Se lleva el bloque a un RMS objetivo sin amplificar el silencio.
+const PITCH_MIN_RMS = 0.0015;
+const PITCH_TARGET_RMS = 0.01;
+const PITCH_MAX_BOOST = 8;
+
+function boostQuietPitchBuffer(buffer) {
+  if (!buffer || !buffer.length) return;
+  let sum = 0;
+  for (let i = 0; i < buffer.length; i++) {
+    const v = buffer[i];
+    if (Number.isFinite(v)) sum += v * v;
+  }
+  const rms = Math.sqrt(sum / buffer.length);
+  if (!(rms > PITCH_MIN_RMS) || rms >= 0.006) return;
+  const gain = Math.min(PITCH_MAX_BOOST, PITCH_TARGET_RMS / rms);
+  if (!(gain > 1)) return;
+  for (let i = 0; i < buffer.length; i++) {
+    if (Number.isFinite(buffer[i])) buffer[i] *= gain;
+  }
 }
 
 // --- PUNTAJE DE AFINACIÓN POR FRASE (usa la tolerancia del pentagrama) ---
@@ -1196,6 +1286,7 @@ export async function startKaraokeRecording() {
     // FIX #9: mientras arranca/graba, "Iniciar" queda deshabilitado (evita el
     // doble clic que descartaba la toma en curso y duplicaba el bucle).
     setKaraokeStartEnabled(false);
+    karaokeStarting = true;
 
     if (karaokeMediaRecorder && karaokeMediaRecorder.state !== "inactive") {
       // FIX #18: este recorder queda descartado (nueva sesión). Al no ser ya
@@ -1215,6 +1306,12 @@ export async function startKaraokeRecording() {
     pitchHistory = [];
     pitchHistoryP1 = [];
     pitchHistoryP2 = [];
+    // Sin este reinicio, la primera toma después de otra arrancaba con el
+    // último pitch válido y el punto aparecía en la nota anterior.
+    karaokePitchP1 = -1;
+    karaokePitchP2 = -1;
+    resetPitchSmoothing();
+    resetMicLevelBars();
     const scoreBoxAtStart = $("karaokeScore");
     if (scoreBoxAtStart) { scoreBoxAtStart.innerHTML = ""; scoreBoxAtStart.style.display = "none"; }
 
@@ -1258,8 +1355,13 @@ export async function startKaraokeRecording() {
     }
     if (sesionInicio !== karaokeStartSession) throw abortKaraokeStartError();
 
+    const micCount = getMicCount();
     const mic1 = getSelectedMicId(1);
-    const mic2 = getSelectedMicId(2); // Siempre abrir el mic 2 si hay dispositivo en Config
+    // El mic 2 solo se abre si Config está en 2 cantantes o si el Modo Dúo
+    // Split está activo. Antes se abría siempre que hubiera un dispositivo
+    // guardado, aunque Config dijera "1 Cantante".
+    const mic2 = (karaokeDuoSplitMode || micCount === "2") ? getSelectedMicId(2) : null;
+    const mic2SinSplit = micCount === "2" && !karaokeDuoSplitMode && !!mic2;
 
     // En dúo hay que elegir dos micrófonos distintos en Config. Con el mismo
     // hardware (típico con jacks 3.5 compartidos) el segundo getUserMedia
@@ -1271,6 +1373,7 @@ export async function startKaraokeRecording() {
       const statusEl = $("karaokeStatus");
       if (statusEl) statusEl.textContent = "⚠️ Elige dos micrófonos distintos en Config (Mic 1 ≠ Mic 2) para el dúo.";
       alert("⚠️ Para el dúo elige dos micrófonos distintos en Config (Mic 1 ≠ Mic 2).");
+      karaokeStarting = false;
       karaokeRecordingActive = false;
       setKaraokeStartEnabled(true);
       return;
@@ -1285,9 +1388,9 @@ export async function startKaraokeRecording() {
     logStreamInfo("Mic 1 abierto", karaokeStream);
     if (sesionInicio !== karaokeStartSession) throw abortKaraokeStartError();
 
-    // Abrir el mic 2 si hay dispositivo seleccionado en Config (no solo en dúo).
-    // Así dos usuarios pueden cantar juntos sobre una misma canción sin usar
-    // el modo Dúo Split; sus voces se mezclarán en un solo archivo al grabar.
+    // Con 2 cantantes, el mic 2 se mezcla en la grabación aunque el Modo Dúo
+    // Split esté apagado. En ese caso se avisa abajo de que solo se dibuja el
+    // Mic 1, para que el usuario no crea que el segundo cantante desapareció.
     if (mic2) {
       try {
         const mic2Result = await requestMicStream(mic2);
@@ -1313,6 +1416,7 @@ export async function startKaraokeRecording() {
             const statusEl = $("karaokeStatus");
             if (statusEl) statusEl.textContent = "⚠️ Ambos mics abrieron el mismo dispositivo. Usa dos micrófonos distintos en Config.";
             alert("⚠️ Mic 1 y Mic 2 abrieron el MISMO dispositivo (" + label1 + "). Para el dúo necesitas dos micrófonos distintos.");
+            karaokeStarting = false;
             karaokeRecordingActive = false;
             setKaraokeStartEnabled(true);
             return;
@@ -1332,6 +1436,7 @@ export async function startKaraokeRecording() {
           const statusEl = $("karaokeStatus");
           if (statusEl) statusEl.textContent = "❌ No se pudo abrir el micrófono 2. Revisa Config y los permisos.";
           alert("❌ No se pudo abrir el micrófono 2. Revisa en Config que esté conectado y permitido.");
+          karaokeStarting = false;
           karaokeRecordingActive = false;
           setKaraokeStartEnabled(true);
           return;
@@ -1564,8 +1669,12 @@ export async function startKaraokeRecording() {
         ? "🎤🎤 ¡Grabando DÚO! Canta y sigue las notas."
         : "🎤 ¡Grabando! Canta y sigue las notas.";
     }
+    if (mic2SinSplit && karaokeStream2) {
+      toast("Mic 2 se graba, pero solo se dibuja el Mic 1. Activa Modo Dúo Split para ver ambas voces.", "info", 7000);
+    }
 
     karaokeLoopBusy = false;
+    karaokeStarting = false;
     karaokeRecordingActive = true;
     lastSongTime = -1; // reset seek detection
     // FIX #9: programar (no llamar en frío) para que la cadena respete el
@@ -1589,6 +1698,7 @@ export async function startKaraokeRecording() {
     }
     karaokePitchDetectionAnalyser = null;
     karaokeSplitAnalyser2 = null;
+    karaokeStarting = false;
     karaokeRecordingActive = false;
     setKaraokeStartEnabled(true);
     if (esAborto) {
@@ -1666,6 +1776,8 @@ async function loop(sesion = karaokeLoopSession) {
         const size = karaokePitchDetectionAnalyser.fftSize;
         if (!karaokePitchBuf1 || karaokePitchBuf1.length !== size) karaokePitchBuf1 = new Float32Array(size);
         karaokePitchDetectionAnalyser.getFloatTimeDomainData(karaokePitchBuf1);
+        // Solo la copia de análisis: el AnalyserNode y la grabación siguen crudos.
+        boostQuietPitchBuffer(karaokePitchBuf1);
         karaokePitchP1 = await karaokeAudioController.detectPitch(karaokePitchBuf1, karaokePitchDetectionAudioCtx.sampleRate);
       } catch (error) {
         console.error("Error detectando pitch P1 en karaoke:", error);
@@ -1678,6 +1790,8 @@ async function loop(sesion = karaokeLoopSession) {
         const size2 = karaokeSplitAnalyser2.fftSize;
         if (!karaokePitchBuf2 || karaokePitchBuf2.length !== size2) karaokePitchBuf2 = new Float32Array(size2);
         karaokeSplitAnalyser2.getFloatTimeDomainData(karaokePitchBuf2);
+        // Solo la copia de análisis: el AnalyserNode y la grabación siguen crudos.
+        boostQuietPitchBuffer(karaokePitchBuf2);
         karaokePitchP2 = await karaokeAudioController.detectPitch(karaokePitchBuf2, karaokePitchDetectionAudioCtx.sampleRate);
       } catch (error) {
         karaokePitchP2 = -1;
@@ -1687,7 +1801,7 @@ async function loop(sesion = karaokeLoopSession) {
     if (!karaokeDuoSplitMode) karaokePitchP2 = -1;
 
     if (karaokeDuoSplitMode) updateDuoLevels();
-    else setBarWidth("karaokeMic1Level", karaokePitchDetectionAnalyser, [smoothedMic1], false);
+    else setBarWidth("karaokeMic1Level", karaokePitchDetectionAnalyser, "mic1", false);
 
     // Puntaje: solo mientras se graba (no en previsualización).
     if (karaokeRecordingActive) {
@@ -1785,6 +1899,7 @@ export function stopKaraokeRecording() {
   karaokePitchDetectionAudioCtx = null;
   karaokePitchDetectionAnalyser = null;
   karaokeSplitAnalyser2 = null;
+  resetMicLevelBars();
 
   // NOTA: los streams del mic se liberan en releaseKaraokeCaptureStreams().
   // No parar los tracks aquí si el recorder está pending: ya lo comentamos
@@ -1816,6 +1931,13 @@ export function stopKaraokeRecording() {
     if (karaokeMonitorOn) track.volume = 0.5;
   }
   karaokeMonitorOn = false;
+
+  // Limpiar el punto/rastro: el timeupdate repinta con -1, pero el suavizado
+  // conservaba el último pitch y dejaba el punto congelado tras detener.
+  karaokePitchP1 = -1;
+  karaokePitchP2 = -1;
+  resetPitchSmoothing();
+  drawKaraokeMonitor(track ? (track.currentTime || 0) : 0, -1, -1);
 
   const scoreTxt = renderScoreboard();
   const statusEl = $("karaokeStatus");
@@ -2680,9 +2802,7 @@ function limpiarVariablesMonitor() {
   pitchHistoryP2 = [];
   karaokePitchP1 = -1;
   karaokePitchP2 = -1;
-  smoothedPitchP1 = -1;
-  smoothedPitchP2 = -1;
-  smoothedPitchSolo = -1;
+  resetPitchSmoothing();
   karaokeLoadedLyrics = [];
   midiToYCache.clear();
 }
