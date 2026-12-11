@@ -1211,7 +1211,6 @@ export async function startKaraokeRecording() {
     // Invalida la toma anterior completa: blob, preview en vuelo y mezcla.
     discardKaraokeVoicePreview();
     resetBlobReadyPromise();
-    duoPitchTurn = 0;
     scoreData = { P1: [], P2: [] };
     pitchHistory = [];
     pitchHistoryP1 = [];
