@@ -2404,22 +2404,65 @@ function ensureTextLineTimings(segments, totalDuration, { forceRetime = false } 
     ? totalDuration
     : Math.max(3, segments.length * 2.4);
 
-  // Preservar offset inicial (GAP) cuando forceRetime
-  const initialOffset = forceRetime ? Math.min(...starts) : 0;
-  const usable = Math.max(2, dur - initialOffset - 0.5);
+  if (forceRetime) {
+    // Escalar el span del sync.txt para que coincida con la porción cantada del audio
+    const syncMin = Math.min(...starts); // incluye GAP (ej: 13.4s)
+    const syncMax = Math.max(...ends);   // fin de la última línea
+    const syncSpan = syncMax - syncMin;  // duración real de la parte cantada en sync.txt
+
+    // Porción cantada del audio = audio total - GAP inicial
+    // Asumimos que el audio termina cuando termina el canto (outro negligible)
+    const audioSingingStart = syncMin;
+    const audioSingingEnd = dur;
+    const audioSingingSpan = audioSingingEnd - audioSingingStart;
+
+    // Factor de escala para mapear sync span → audio singing span
+    const scale = syncSpan > 0 ? audioSingingSpan / syncSpan : 1;
+
+    console.log(`🎵 [ensureTextLineTimings] forceRetime: syncSpan=${syncSpan.toFixed(1)}s, audioSingingSpan=${audioSingingSpan.toFixed(1)}s, scale=${scale.toFixed(3)}`);
+
+    return segments.map((seg) => {
+      const mapTime = (t) => audioSingingStart + (t - syncMin) * scale;
+      const rawWords = (Array.isArray(seg.words) && seg.words.length) ? seg.words : null;
+
+      let words = [];
+      if (rawWords) {
+        words = rawWords.map((w) => ({
+          word: w.word || w.text || "",
+          text: w.text || w.word || "",
+          start: mapTime(w.start),
+          end: mapTime(w.end),
+          midi: Number.isFinite(w.midi) ? w.midi : null,
+          parte: w.parte || seg.parte || "P1"
+        }));
+      }
+
+      return {
+        start: mapTime(seg.start),
+        end: mapTime(seg.end),
+        text: seg.text || words.map(w => w.word).join(" "),
+        parte: seg.parte || words[0]?.parte || "P1",
+        midi: Number.isFinite(seg.midi)
+          ? seg.midi
+          : (Number.isFinite(words[0]?.midi) ? words[0].midi : 60),
+        words
+      };
+    });
+  }
+
+  // Fallback (no forceRetime pero span < 0.8): distribución uniforme original
+  const usable = Math.max(2, dur - 1.0);
   const step = usable / segments.length;
 
   return segments.map((seg, i) => {
-    // Primera línea empieza en initialOffset + 0.5s (o su tiempo original si es 0)
-    const lineStart = initialOffset + 0.5 + i * step;
-    const lineEnd = initialOffset + 0.5 + (i + 1) * step;
+    const lineStart = 0.5 + i * step;
+    const lineEnd = 0.5 + (i + 1) * step;
     const rawWords = (Array.isArray(seg.words) && seg.words.length)
       ? seg.words
       : null;
 
     let words = [];
     if (rawWords) {
-      // Contar sílabas totales en la línea
       const totalSyllables = rawWords.reduce((sum, w) => {
         return sum + countSyllables(w.word || w.text || "");
       }, 0) || rawWords.length;
