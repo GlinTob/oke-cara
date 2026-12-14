@@ -1,0 +1,277 @@
+#TITLE:El cigarrillo
+#ARTIST:Ana Gabriel
+#CREATOR:DaVIch0
+#LANGUAGE:Espa�ol
+#YEAR:1997
+#MP3:Ana Gabriel - El cigarrillo.mp3
+#COVER:Ana Gabriel - El cigarrillo [CO].jpg
+#VIDEO:Ana Gabriel - El cigarrillo.avi
+#VIDEOGAP:4.6
+#BPM:323,8
+#GAP:13400
+: 0 11 9 Anoche 
+: 7 14 7 estuve 
+: 23 22 9 conversando 
+- 55
+: 79 8 14 Con 
+: 89 1 12 mi 
+: 92 18 12 cigarrillo 
+- 120
+: 143 4 10 Me 
+: 149 7 9 sentí 
+: 158 16 9 cansada, 
+- 181
+: 184 17 9 cansada, 
+: 202 16 12 aburrida 
+: 215 3 14 y 
+: 220 3 14 tan 
+: 228 12 12 vacía 
+- 250
+: 267 2 14 Que 
+: 267 2 14 a 
+: 271 3 14 veces 
+: 278 6 14 hasta 
+: 287 17 17 pienso, 
+- 314
+: 330 1 12 que 
+: 333 1 12 ni 
+: 336 11 12 siquiera 
+: 345 20 15 existo 
+- 375
+: 396 2 9 Que 
+: 396 2 9 a 
+: 399 5 9 veces 
+: 406 6 9 hasta 
+: 414 22 14 pienso, 
+- 446
+: 461 2 9 que 
+: 464 1 9 ni 
+: 468 9 9 siquiera 
+: 475 18 9 existo 
+- 503
+: 520 5 9 Lo 
+: 520 20 9 encendí 
+: 543 2 7 muy 
+: 547 20 9 lentamente 
+- 577
+: 593 3 14 Le 
+: 598 1 14 di 
+: 601 4 12 una 
+: 607 12 11 fumada 
+- 629
+: 649 4 10 Y 
+: 649 4 10 al 
+: 655 4 9 mirar 
+: 661 1 8 el 
+: 665 8 9 humo 
+- 683
+: 690 3 5 Que 
+: 690 3 5 en 
+: 696 5 15 el 
+: 703 18 14 espacio 
+: 727 4 15 se 
+: 734 21 14 volatizaba 
+- 765
+: 769 10 14 Recordé 
+: 781 11 14 tantas 
+: 795 20 17 cosas 
+- 826
+: 830 2 12 Que 
+: 834 5 12 creí 
+: 842 34 14 olvidadas 
+- 886
+: 895 4 9 Se 
+: 901 3 9 las 
+: 909 9 10 conté 
+: 920 25 15 todas 
+- 955
+: 959 15 9 Mientras 
+: 979 2 9 que 
+: 983 1 9 lo 
+: 986 33 10 fumaba 
+- 1040
+: 1081 3 17 Le 
+: 1087 17 19 conversé 
+: 1106 2 22 de 
+* 1111 21 22 ti 
+- 1142
+: 1146 2 16 Y 
+: 1150 2 14 de 
+: 1155 3 14 mis 
+: 1161 39 17 añoranzas 
+- 1206
+: 1209 2 17 Le 
+: 1214 11 17 conté 
+: 1226 1 19 de 
+: 1229 3 21 tus 
+: 1236 27 14 besos 
+- 1269
+: 1272 2 21 Y 
+: 1276 2 21 de 
+: 1281 5 21 mis 
+: 1289 35 21 esperanzas 
+- 1333
+: 1336 2 12 Le 
+: 1341 9 14 conté 
+: 1353 1 10 de 
+: 1357 4 9 tu 
+: 1357 27 9 olvido 
+- 1396
+: 1400 3 12 De 
+: 1406 3 12 mis 
+: 1411 10 12 lágrimas 
+: 1425 27 10 tantas 
+- 1462
+: 1466 3 19 De 
+: 1466 11 19 aquello 
+: 1479 2 21 que 
+: 1482 32 21 vivimos 
+- 1523
+: 1526 2 19 Y 
+: 1531 5 21 que 
+: 1531 5 21 hoy 
+: 1541 3 21 se 
+: 1541 3 21 ha 
+: 1546 10 21 vuelto 
+: 1559 19 22 nada 
+- 1589
+: 1593 2 18 Le 
+: 1597 6 18 dije 
+: 1606 4 20 que 
+: 1606 4 20 es 
+: 1613 27 22 posible 
+- 1649
+: 1652 3 14 Que 
+: 1652 3 14 a 
+: 1657 2 14 mi 
+: 1661 8 15 nadie 
+: 1671 2 19 me 
+: 1676 25 22 quiera 
+- 1711
+: 1715 10 14 Porque 
+: 1728 2 17 he 
+: 1733 31 19 intentado 
+- 1773
+: 1776 9 21 Vivir 
+: 1788 2 21 a 
+: 1793 3 21 mi 
+: 1800 27 22 manera 
+- 1837
+: 1847 8 14 Porque 
+: 1857 2 14 me 
+: 1861 2 11 he 
+: 1865 26 10 negado 
+- 1902
+: 1906 2 10 A 
+: 1911 7 16 pagar 
+: 1922 3 10 el 
+: 1928 26 9 tributo 
+- 1964
+: 1968 2 10 De 
+: 1972 16 12 bajeza 
+: 1983 5 12 y 
+: 1991 17 10 pecado 
+- 2020
+: 2024 5 9 Que 
+: 2024 5 9 hoy 
+: 2032 3 9 nos 
+: 2040 16 12 exige 
+: 2052 4 9 el 
+: 2059 19 9 mundo 
+- 2088
+: 2098 3 7 Que 
+: 2098 3 7 a 
+: 2103 1 9 lo 
+: 2105 8 10 mejor 
+- 2119
+: 2121 8 7 Estoy 
+: 2131 15 7 acabada 
+- 2156
+: 2160 1 10 O 
+: 2163 2 9 que 
+: 2167 1 10 la 
+: 2171 4 12 vida 
+: 2177 2 12 me 
+: 2177 2 12 ha 
+: 2181 20 10 vencido 
+- 2211
+: 2219 2 8 Que 
+: 2223 2 10 he 
+: 2228 10 11 sufrido 
+: 2240 1 15 y 
+: 2240 1 15 he 
+: 2243 13 15 llorado, 
+- 2266
+: 2281 3 12 que 
+: 2286 2 12 he 
+: 2290 9 14 luchado 
+: 2301 2 15 y 
+: 2301 2 15 he 
+: 2306 20 15 reído 
+- 2336
+: 2347 4 14 Y 
+: 2353 3 14 que 
+: 2357 2 16 es 
+: 2362 2 18 lo 
+: 2366 2 16 que 
+: 2370 2 16 he 
+: 2374 17 14 ganado 
+- 2399
+: 2402 3 19 Por 
+: 2409 3 19 ser 
+: 2414 6 19 así 
+: 2422 3 19 tan 
+: 2428 30 21 comprensiva 
+- 2468
+: 2472 6 19 Solo 
+: 2482 8 19 vivir 
+: 2493 28 19 desesperada, 
+- 2527
+: 2529 3 21 en 
+: 2534 3 21 un 
+: 2539 10 21 mundo 
+: 2554 8 22 tan 
+: 2567 48 21 vacío 
+- 2658
+: 3111 10 7 Anoche 
+: 3118 13 7 estuve 
+: 3133 21 9 conversando 
+- 3164
+: 3178 9 14 Con 
+: 3189 2 12 mi 
+: 3195 18 12 cigarrillo 
+- 3223
+: 3243 4 7 Y 
+: 3243 4 7 al 
+: 3249 17 9 terminarlo 
+- 3275
+: 3278 25 6 Pensando 
+: 3305 3 14 me 
+: 3310 12 12 quedé 
+: 3325 8 14 entre 
+: 3336 15 12 suspiros 
+- 3360
+: 3363 1 9 Que 
+: 3363 1 9 en 
+: 3366 7 12 este 
+: 3376 8 12 verso 
+: 3387 15 16 triste, 
+- 3412
+: 3422 3 12 que 
+: 3422 3 12 es 
+: 3428 2 12 el 
+: 3433 9 12 mundo 
+: 3438 4 14 en 
+: 3445 3 15 que 
+: 3450 11 15 vivo 
+- 3471
+: 3488 8 10 Sólo 
+: 3492 4 11 él 
+: 3499 3 14 me 
+: 3504 2 12 va 
+: 3509 41 10 quedando, 
+- 3571
+: 3607 8 14 como 
+: 3619 29 22 único 
+: 3641 117 22 amigo 
+E
