@@ -4,198 +4,198 @@
 #BPM:120
 #GAP:24927
 : 0 3 12 Te 
-: 3 12 14 soñé 
+: 4 15 14 soñé 
 - 51
-: 22 4 8 estaba 
-: 27 8 9 despierto 
-: 33 2 16 y 
-: 36 2 12 te 
-: 39 4 9 miré 
+: 28 6 8 estaba 
+: 34 10 9 despierto 
+: 41 3 16 y 
+: 45 3 12 te 
+: 48 6 9 miré 
 - 126
-: 48 8 15 Pensé 
-: 51 4 10 en 
+: 60 10 15 Pensé 
+: 64 6 10 en 
 - 158
-: 60 9 16 soñar 
+: 74 12 16 soñar 
 - 193
-: 73 1 8 pues 
-: 74 1 9 no 
-: 76 3 9 creí 
-: 80 1 11 que 
-: 82 7 10 fuera 
-: 89 4 4 real 
+: 90 2 8 pues 
+: 93 1 9 no 
+: 95 4 9 creí 
+: 100 1 11 que 
+: 102 9 10 fuera 
+: 111 5 4 real 
 - 258
-: 97 4 9 Tanta 
-: 101 5 16 suerte 
-: 104 2 12 al 
-: 107 10 11 despertar 
+: 120 5 9 Tanta 
+: 126 6 16 suerte 
+: 130 3 12 al 
+: 133 13 11 despertar 
 - 325
-: 122 1 8 y 
-: 123 6 9 mirarte 
-: 129 13 10 descansar 
+: 151 2 8 y 
+: 154 7 9 mirarte 
+: 161 16 10 descansar 
 - 392
-: 147 6 6 Segura 
-: 152 1 11 y 
-: 153 7 9 junto 
-: 158 3 10 a 
-: 162 16 9 mi 
+: 183 7 6 Segura 
+: 189 1 11 y 
+: 191 9 9 junto 
+: 196 4 10 a 
+: 202 20 9 mi 
 - 515
-: 261 3 12 Te 
-: 264 11 14 soñé 
+: 325 3 12 Te 
+: 329 14 14 soñé 
 - 753
-: 283 1 8 y 
-: 283 4 8 estabas 
-: 288 2 9 tan 
-: 291 4 15 bella 
-: 295 3 9 tan 
-: 299 6 10 mujer 
+: 353 2 8 y 
+: 353 6 8 estabas 
+: 359 3 9 tan 
+: 362 5 15 bella 
+: 368 4 9 tan 
+: 373 7 10 mujer 
 - 830
-: 308 9 15 Pensé 
-: 312 5 11 en 
+: 384 11 15 Pensé 
+: 388 6 11 en 
 - 861
-: 320 9 14 soñar 
+: 399 12 14 soñar 
 - 898
-: 334 1 9 pues 
-: 335 1 8 no 
-: 337 6 8 podía 
-: 341 14 11 imaginar 
+: 416 1 9 pues 
+: 418 1 8 no 
+: 420 7 8 podía 
+: 425 17 11 imaginar 
 - 966
-: 359 1 7 Que 
-: 360 6 9 seria 
-: 367 4 11 de 
-: 371 2 9 mi 
-: 374 4 6 vida 
-: 378 3 11 sin 
-: 383 2 13 tu 
-: 383 11 13 amor 
+: 447 1 7 Que 
+: 449 7 9 seria 
+: 457 5 11 de 
+: 462 3 9 mi 
+: 466 5 6 vida 
+: 471 4 11 sin 
+: 477 3 13 tu 
+: 477 13 13 amor 
 - 1072
-: 400 3 9 Sin 
-: 404 2 11 tu 
-: 407 15 13 calor 
+: 499 3 9 Sin 
+: 503 3 11 tu 
+: 506 19 13 calor 
 - 1155
-: 436 6 12 Tuve 
-: 442 8 13 momentos 
+: 543 7 12 Tuve 
+: 550 10 13 momentos 
 - 1219
-: 453 1 18 de 
-: 455 9 20 profunda 
-: 465 13 11 soledad 
+: 564 2 18 de 
+: 566 11 20 profunda 
+: 579 17 11 soledad 
 - 1300
-: 483 3 9 Y 
-: 483 7 9 ahora 
-: 491 3 15 no 
-: 495 2 11 lo 
-: 498 6 11 creo 
+: 602 3 9 Y 
+: 602 9 9 ahora 
+: 612 4 15 no 
+: 617 3 11 lo 
+: 620 7 11 creo 
 - 1366
-: 507 2 9 y 
-: 510 4 10 junto 
-: 513 1 13 a 
-: 515 3 17 ti 
-: 519 3 12 me 
-: 519 9 12 encuentro 
+: 631 3 9 y 
+: 635 5 10 junto 
+: 639 1 13 a 
+: 641 4 17 ti 
+: 646 3 12 me 
+: 646 11 12 encuentro 
 - 1429
-: 531 13 13 Desesperado 
+: 661 17 13 Desesperado 
 - 1474
-: 547 4 13 estuve 
-: 550 1 20 a 
-: 552 7 18 punto 
-: 559 1 16 de 
-: 561 11 12 caer 
+: 681 5 13 estuve 
+: 685 1 20 a 
+: 687 8 18 punto 
+: 697 2 16 de 
+: 699 13 12 caer 
 - 1556
-: 578 3 9 y 
-: 578 14 9 apareciste 
-: 590 2 12 un 
-: 593 5 11 día 
+: 720 3 9 y 
+: 720 18 9 apareciste 
+: 735 3 12 un 
+: 739 6 11 día 
 - 1620
-: 601 8 9 llegando 
-: 608 5 13 hasta 
-: 614 3 11 mi 
-: 617 7 10 vida 
+: 749 10 9 llegando 
+: 757 6 13 hasta 
+: 765 3 11 mi 
+: 769 8 10 vida 
 - 1689
-: 627 1 11 y 
-: 629 2 12 te 
-: 632 14 9 soñé 
+: 781 2 11 y 
+: 783 3 12 te 
+: 787 18 9 soñé 
 - 1760
-: 664 3 12 Te 
-: 667 11 14 soñé 
+: 827 3 12 Te 
+: 831 14 14 soñé 
 - 1842
-: 686 4 8 estaba 
-: 691 8 9 despierto 
-: 697 2 16 y 
-: 700 2 12 te 
-: 703 5 9 mire 
+: 855 6 8 estaba 
+: 861 10 9 despierto 
+: 868 3 16 y 
+: 872 3 12 te 
+: 876 6 9 mire 
 - 1918
-: 712 9 15 Pensé 
-: 715 5 11 en 
+: 887 11 15 Pensé 
+: 891 6 11 en 
 - 1950
-: 723 9 14 soñar 
+: 901 12 14 soñar 
 - 1985
-: 737 1 8 pues 
-: 738 1 9 no 
-: 740 4 9 creí 
-: 745 1 11 que 
-: 746 7 10 fuera 
-: 753 4 4 real 
+: 918 1 8 pues 
+: 920 1 9 no 
+: 922 5 9 creí 
+: 927 1 11 que 
+: 929 8 10 fuera 
+: 938 6 4 real 
 - 2051
-: 761 3 8 Tanta 
-: 765 5 16 suerte 
-: 768 2 12 al 
-: 771 12 11 despertar 
+: 948 4 8 Tanta 
+: 953 6 16 suerte 
+: 957 3 12 al 
+: 961 15 11 despertar 
 - 2118
-: 786 1 8 y 
-: 788 6 9 mirarte 
-: 793 13 10 descansar 
+: 979 1 8 y 
+: 981 7 9 mirarte 
+: 988 16 10 descansar 
 - 2185
-: 811 6 6 Segura 
-: 816 1 11 y 
-: 817 8 9 junto 
-: 822 4 10 a 
-: 826 14 9 mi 
+: 1010 7 6 Segura 
+: 1016 1 11 y 
+: 1018 10 9 junto 
+: 1023 5 10 a 
+: 1029 18 9 mi 
 - 2278
-: 851 6 12 Tuve 
-: 857 9 13 momentos 
+: 1060 7 12 Tuve 
+: 1067 11 13 momentos 
 - 2339
-: 868 1 18 de 
-: 870 10 20 profunda 
-: 880 14 11 soledad 
+: 1081 2 18 de 
+: 1083 12 20 profunda 
+: 1096 18 11 soledad 
 - 2421
-: 898 3 9 Y 
-: 898 7 9 ahora 
-: 906 3 15 no 
-: 911 2 11 lo 
-: 914 6 11 creo 
+: 1119 3 9 Y 
+: 1119 9 9 ahora 
+: 1129 4 15 no 
+: 1134 3 11 lo 
+: 1138 7 11 creo 
 - 2486
-: 922 2 9 y 
-: 925 4 10 junto 
-: 928 1 13 a 
-: 930 3 17 ti 
-: 934 2 12 me 
-: 934 9 12 encuentro 
+: 1149 3 9 y 
+: 1153 5 10 junto 
+: 1156 1 13 a 
+: 1158 4 17 ti 
+: 1164 3 12 me 
+: 1164 11 12 encuentro 
 - 2551
-: 946 13 13 Desesperado 
+: 1178 16 13 Desesperado 
 - 2594
-: 962 4 13 estuve 
-: 965 1 20 a 
-: 967 6 18 punto 
-: 974 2 16 de 
-: 977 10 12 caer 
+: 1198 6 13 estuve 
+: 1202 1 20 a 
+: 1204 7 18 punto 
+: 1213 3 16 de 
+: 1217 12 12 caer 
 - 2673
-: 993 3 9 y 
-: 993 14 9 apareciste 
-: 1005 2 12 un 
-: 1008 4 11 día 
+: 1237 3 9 y 
+: 1237 18 9 apareciste 
+: 1252 3 12 un 
+: 1256 6 11 día 
 - 2742
-: 1017 7 9 llegando 
-: 1023 5 13 hasta 
-: 1029 3 11 mi 
-: 1032 8 10 vida 
+: 1267 9 9 llegando 
+: 1274 6 13 hasta 
+: 1281 3 11 mi 
+: 1285 10 10 vida 
 - 2810
-: 1042 1 11 y 
-: 1044 3 12 te 
-: 1047 17 9 soñé 
+: 1298 2 11 y 
+: 1300 3 12 te 
+: 1304 21 9 soñé 
 - 2905
-: 1173 5 9 Estaba 
-: 1179 9 13 despierto 
-: 1189 1 9 y 
-: 1191 12 9 te 
+: 1461 6 9 Estaba 
+: 1468 12 13 despierto 
+: 1481 2 9 y 
+: 1484 15 9 te 
 - 3257
-: 1209 29 10 soñé 
+: 1505 36 10 soñé 
 E
