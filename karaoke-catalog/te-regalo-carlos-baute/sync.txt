@@ -1,0 +1,405 @@
+#TITLE:Te regalo
+#ARTIST:Carlos Baute
+#MP3:Carlos Baute - Te regalo.mp3
+#BPM:240
+#GAP:2812,5
+: 0 1 54 Hoy 
+: 2 11 54 amanecí 
+: 14 2 56 con 
+: 17 6 56 ganas 
+: 24 1 56 de 
+: 24 11 56 enviarte 
+- 37
+: 39 3 51 algo 
+: 43 1 51 que 
+: 45 2 51 te 
+: 49 5 53 guste 
+: 56 6 53 para 
+: 63 10 53 regalarte 
+- 75
+: 77 1 49 te 
+: 80 1 49 hice 
+: 80 3 49 esta 
+: 84 6 49 canción 
+: 91 2 49 que 
+: 91 2 49 es 
+: 94 8 54 para 
+: 104 22 54 recordarme 
+- 136
+: 154 4 54 esto 
+: 157 1 54 es 
+: 159 4 54 una 
+: 161 8 54 excusa 
+: 171 6 56 para 
+: 178 10 56 declararme 
+- 190
+: 192 2 51 hoy 
+: 195 3 51 quiero 
+: 199 9 51 decirte 
+: 209 3 53 voy 
+: 213 2 53 a 
+: 213 14 53 adelantarme 
+- 229
+: 231 1 49 que 
+: 233 1 49 mi 
+: 235 8 49 corazón 
+: 245 1 49 yo 
+: 249 7 54 quiero 
+: 258 20 54 regalarte 
+- 285
+: 288 2 54 y 
+: 291 1 54 los 
+: 293 16 54 catorce 
+- 315
+: 317 1 59 de 
+: 319 6 59 febrero 
+: 324 6 58 enviarte 
+: 331 2 54 mil 
+: 334 8 56 flores 
+- 351
+: 355 2 59 un 
+: 358 6 59 detalle 
+: 363 6 58 espero 
+: 370 12 54 valores 
+- 388
+: 391 2 49 y 
+: 394 2 54 no 
+: 397 3 54 te 
+: 397 12 54 olvides 
+: 411 3 54 de 
+: 415 2 54 mi 
+: 418 13 54 nombre 
+- 435
+: 437 3 58 eh 
+: 442 7 56 eh 
+- 458
+: 461 3 54 quiero 
+: 465 12 54 regalarte 
+: 475 2 56 un 
+: 478 6 56 pacto 
+: 485 1 56 de 
+: 487 2 54 mi 
+: 490 6 54 parte 
+- 498
+: 500 2 49 para 
+: 504 1 51 que 
+: 506 3 51 tú 
+: 510 4 53 nunca 
+: 516 6 53 pienses 
+: 524 1 53 en 
+: 526 8 51 dejarme 
+- 536
+: 538 1 49 u 
+: 540 1 49 mi 
+: 542 7 49 corazón 
+: 551 11 49 desnudo 
+: 564 17 53 entregarte 
+- 597
+: 614 5 54 quiero 
+: 620 10 54 regalarte 
+: 631 3 56 mi 
+: 635 4 56 mejor 
+: 641 8 56 sonrisa 
+- 651
+: 653 2 51 por 
+: 656 1 51 si 
+: 656 1 51 un 
+: 658 3 51 día 
+: 663 6 53 lloras 
+: 670 5 53 tienes 
+: 676 2 53 mi 
+: 676 11 53 alegría 
+- 690
+: 692 1 49 y 
+: 694 1 49 te 
+: 696 3 49 sientas 
+: 701 5 49 siempre 
+: 709 15 54 protegida 
+: 725 12 49 niña 
+- 746
+: 749 1 53 y 
+: 751 1 53 los 
+: 753 15 53 catorce 
+- 774
+: 777 1 59 de 
+: 779 6 59 febrero 
+: 784 6 58 enviarte 
+: 791 2 54 mil 
+: 794 9 56 flores 
+- 812
+: 816 2 59 un 
+: 819 6 59 detalle 
+: 824 6 58 espero 
+: 831 14 54 valores 
+- 851
+: 853 2 49 y 
+: 856 1 54 no 
+: 858 3 54 te 
+: 858 12 54 olvides 
+: 872 3 54 de 
+: 876 2 54 mi 
+: 879 11 54 nombre 
+- 896
+: 898 2 58 eh 
+: 903 6 56 eh 
+- 915
+: 917 1 66 te 
+: 920 5 66 regalo 
+: 927 1 66 mi 
+: 929 7 66 orden 
+: 939 3 68 mi 
+: 943 11 66 desorden 
+- 954
+: 956 1 66 te 
+: 958 5 66 regalo 
+: 965 1 66 mi 
+: 968 7 71 norte 
+: 977 1 68 mi 
+: 978 14 68 horizonte 
+- 992
+: 994 1 66 mi 
+: 996 11 66 filosofía 
+: 1008 1 66 mis 
+: 1011 11 68 historias 
+- 1023
+: 1025 3 68 mi 
+: 1030 11 66 memoria 
+- 1043
+: 1045 5 65 eh 
+: 1054 5 65 eh 
+- 1068
+: 1071 1 66 te 
+: 1073 5 66 regalo 
+: 1079 1 66 mi 
+: 1081 3 66 amor 
+: 1087 2 68 que 
+: 1092 3 68 se 
+: 1092 15 68 acumula 
+- 1107
+: 1109 2 66 te 
+: 1112 5 66 regalo 
+: 1118 1 66 mis 
+: 1121 7 71 manos 
+: 1131 3 68 mi 
+: 1135 11 66 locura 
+- 1146
+: 1148 1 66 te 
+: 1150 3 66 daré 
+: 1155 7 66 todo 
+: 1164 3 68 lo 
+: 1169 4 68 que 
+: 1174 2 66 me 
+: 1179 6 68 pidas 
+- 1187
+: 1189 2 66 yo 
+: 1193 2 66 por 
+: 1198 4 71 ti 
+: 1203 8 70 daría 
+: 1213 1 66 mi 
+: 1215 8 66 vida 
+- 1228
+: 1230 3 54 quiero 
+: 1234 11 54 regalarte 
+: 1246 6 56 besos 
+: 1254 10 56 importantes 
+- 1266
+: 1268 3 49 para 
+: 1272 1 51 que 
+: 1274 1 51 me 
+: 1274 9 51 extrañes 
+: 1285 3 51 si 
+: 1289 1 53 no 
+: 1289 3 53 estoy 
+: 1293 9 51 delante 
+- 1304
+: 1306 1 49 y 
+: 1308 1 49 me 
+: 1311 3 49 pienses 
+: 1316 5 49 siempre 
+: 1323 7 54 cuando 
+: 1328 7 49 estés 
+: 1337 1 49 de 
+: 1339 12 49 viaje 
+- 1367
+: 1383 3 54 todo 
+: 1387 1 54 lo 
+: 1389 1 54 que 
+: 1392 6 54 pidas 
+: 1399 4 56 voy 
+: 1404 2 56 a 
+: 1407 10 56 regalarte 
+- 1419
+: 1421 3 51 haré 
+: 1426 1 51 lo 
+: 1428 9 51 posible 
+: 1438 3 53 si 
+: 1442 1 53 no 
+: 1442 4 53 esté 
+: 1444 2 53 a 
+: 1447 1 51 mi 
+: 1447 9 51 alcance 
+- 1458
+: 1460 1 49 y 
+: 1462 1 49 lo 
+: 1464 12 49 lograría 
+: 1477 7 54 para 
+: 1486 2 53 que 
+: 1490 1 49 me 
+: 1493 12 49 ames 
+- 1514
+: 1517 1 53 y 
+: 1519 1 53 los 
+: 1521 15 53 catorce 
+- 1543
+: 1546 1 59 de 
+: 1548 6 59 febrero 
+: 1553 6 58 enviarte 
+: 1560 2 54 mil 
+: 1563 7 56 flores 
+- 1580
+: 1584 2 59 un 
+: 1587 6 59 detalle 
+: 1592 6 58 espero 
+: 1599 14 54 valores 
+- 1619
+: 1621 1 49 y 
+: 1623 3 51 no 
+: 1628 3 54 te 
+: 1628 15 54 olvides 
+: 1647 4 61 demi 
+: 1652 12 63 nombre 
+: 1666 9 63 hey 
+- 1683
+: 1686 1 66 te 
+: 1688 5 66 regalo 
+: 1695 1 66 mi 
+: 1697 7 66 orden 
+: 1707 3 68 mi 
+: 1711 11 66 desorden 
+- 1722
+: 1724 1 66 te 
+: 1726 5 66 regalo 
+: 1733 1 66 mi 
+: 1736 7 71 norte 
+: 1745 1 68 mi 
+: 1746 14 68 horizonte 
+- 1760
+: 1762 1 66 mi 
+: 1764 11 66 filosofía 
+: 1776 1 66 mis 
+: 1779 10 68 historias 
+- 1791
+: 1793 3 68 mi 
+: 1798 11 66 memoria 
+- 1811
+: 1813 5 65 eh 
+: 1822 5 65 eh 
+- 1836
+: 1839 1 66 te 
+: 1841 5 66 regalo 
+: 1847 1 66 mi 
+: 1849 3 66 amor 
+: 1855 2 68 que 
+: 1860 3 68 se 
+: 1860 15 68 acumula 
+- 1876
+: 1878 1 66 te 
+: 1880 5 66 regalo 
+: 1886 1 66 mis 
+: 1889 7 71 manos 
+: 1899 3 68 mi 
+: 1903 11 66 locura 
+- 1914
+: 1916 1 66 te 
+: 1918 3 66 daré 
+: 1923 7 66 todo 
+: 1932 3 68 lo 
+: 1937 4 68 que 
+: 1942 2 66 me 
+: 1947 6 68 pidas 
+- 1955
+: 1957 2 66 yo 
+: 1961 2 66 por 
+: 1966 4 71 ti 
+: 1971 8 70 daría 
+: 1981 1 66 mi 
+: 1983 8 66 vida 
+- 1993
+: 1995 1 54 y 
+: 1997 3 54 para 
+: 2001 11 54 terminar 
+: 2014 5 56 quiero 
+: 2021 10 56 regalarte 
+- 2034
+: 2036 5 49 préstame 
+: 2040 9 51 atención 
+: 2051 1 53 que 
+: 2053 5 53 esto 
+: 2057 1 53 es 
+: 2060 10 53 importante 
+- 2072
+: 2074 3 49 desde 
+: 2078 1 49 que 
+: 2080 2 49 te 
+: 2083 2 49 vi 
+: 2087 2 49 yo 
+: 2091 9 54 quise 
+: 2101 12 53 niña 
+- 2115
+: 2117 12 36 enamorarte 
+- 2139
+: 2147 1 66 te 
+: 2149 5 66 regalo 
+: 2156 1 66 mi 
+: 2158 7 66 orden 
+: 2168 3 68 mi 
+: 2172 11 66 desorden 
+- 2183
+: 2185 1 66 te 
+: 2187 5 66 regalo 
+: 2194 1 66 mi 
+: 2197 7 71 norte 
+: 2206 1 68 mi 
+: 2207 14 68 horizonte 
+- 2221
+: 2223 1 66 mi 
+: 2225 11 66 filosofía 
+: 2237 1 66 mis 
+: 2240 11 68 historias 
+- 2252
+: 2254 3 68 mi 
+: 2259 11 66 memoria 
+- 2272
+: 2274 5 65 eh 
+: 2283 5 65 eh 
+- 2297
+: 2300 1 66 te 
+: 2302 5 66 regalo 
+: 2308 1 66 mi 
+: 2310 3 66 amor 
+: 2316 2 68 que 
+: 2321 3 68 se 
+: 2321 15 68 acumula 
+- 2336
+: 2338 1 66 te 
+: 2340 6 66 regalo 
+: 2347 1 66 mis 
+: 2350 7 71 manos 
+: 2360 3 68 mi 
+: 2364 11 66 locura 
+- 2375
+: 2377 1 66 te 
+: 2379 3 66 daré 
+: 2384 7 66 todo 
+: 2393 2 68 lo 
+: 2398 3 68 que 
+: 2403 2 66 me 
+: 2408 6 68 pidas 
+- 2416
+: 2418 2 66 yo 
+: 2422 2 66 por 
+: 2427 4 71 ti 
+: 2432 8 70 daría 
+: 2442 1 66 mi 
+: 2444 8 66 vida 
+E
