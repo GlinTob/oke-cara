@@ -149,7 +149,7 @@
 - El suavizado exponencial `PITCH_SMOOTH = 0.35` se mantiene para evitar que el punto "tiemble".
 
 **Comportamiento de `shouldFinalize`:**
-- `const shouldFinalize = isRecording && trackEnded;` — Cuando la pista de karaoke termina, la grabación se auto-detiene. Correcto y evita grabación infinita. No hay fuga de memoria: el `AudioContext` se cierra y los tracks se detienen en `stopKaraokeRecording()`.
+- `const shouldFinalize = isRecording && trackEnded;` — Cuando la pista de karaoke termina, la grabación se auto-detiene. Correcto y evita grabación infinita. El cierre del `AudioContext` y la liberación de tracks se difieren al `onstop` del `MediaRecorder` (con respaldo de 3 s), porque en el modo de 2 micrófonos sin dúo el stream que alimenta al recorder pertenece a ese contexto (ver sección 14).
 
 ---
 
@@ -311,7 +311,7 @@ La función `cleanupTab(tabId)` (script.js, líneas 36-73) se ejecuta al cambiar
 | `cambiar-tono` | `import("./modules/cambiar-tono.js?v=6")` → `destroyCambiarTono()` |
 | `config` | `import("./modules/config.js?v=9")` → `destroyConfig()` |
 | `estudio` | `import("./modules/estudio.js")` → remueve listener `keydown` de taps; pausa `<audio>` |
-| `biblioteca` | Pausa todos los `<audio>` |
+| `biblioteca` | `stopLibraryAudio({ silent: true })` (reproductor detached) + pausa los `<audio>` del DOM |
 
 ### Riesgos con cambio rápido de pestaña
 
@@ -321,7 +321,7 @@ La función `cleanupTab(tabId)` (script.js, líneas 36-73) se ejecuta al cambiar
 2. **Contextos de audio no completamente revocados**  
    La limpieza de `karaoke` llama a `destroyKaraoke()` el cual:
    - Incrementa `karaokeStartSession` (FIX #14) para invalidar starts en vuelo.
-   - Llena `stopKaraokeRecording()` que cierra `karaokePitchDetectionAudioCtx` y nula los analysers.
+   - `stopKaraokeRecording()` ya no cierra el `AudioContext` de inmediato: programa su cierre (y el de los streams) para cuando el `MediaRecorder` entregue el chunk final, con respaldo de 3 s. Cierra los analysers y reinicia las barras.
    - MediaRecorders se detienen y sus streams se liberan en `releaseKaraokeCaptureStreams()`.
    - **Potencial problema:** Si el usuario cambia de tab grabando y el `onstop` del MediaRecorder aún no ha ejecutado `publishVoicePreview`, el blob podría perderse. El `karaokeStartSession++` ayuda a que un nuevo `startKaraokeRecording` en la nueva pestaña inicie una sesión nueva y descarte la antigua.
 
@@ -508,7 +508,45 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
 
 ---
 
-## 14. Resumen de hallazgos y estado
+## 14. Ciclo de vida de audio y micrófonos en pestañas `[RESUELTO]`
+
+### Hallazgos y solución aplicada
+
+**Prioridad alta**
+
+1. **`testMicrophone()` podía dejar un micrófono activo (`modules/config.js`):** el estado por micrófono era un singleton sin token. Un doble clic durante `getUserMedia` sobrescribía `state.stream` y dejaba el primer stream sin `track.stop()`; salir de Config durante el prompt de permiso hacía que la ejecución antigua encendiera el micrófono después de `destroyConfig()`.
+   - **Solución:** `micTestSeq = { 1: 0, 2: 0 }`. `testMicrophone()` captura un token tras detener la prueba anterior, guarda stream y contexto en variables locales y valida el token después de cada `await` (permiso, `loadAvailableMics()` y `resume()`). Si la sesión cambió, detiene el stream local, cierra el contexto local y retorna sin tocar el estado. `stopMicTest()` incrementa el token del micrófono y `destroyConfig()` (sin argumento) invalida ambos.
+2. **`stopKaraokeRecording()` cerraba el AudioContext antes del `onstop` (`modules/karaoke.js`):** en el modo "2 mics no dúo" el `MediaRecorder` graba `mixerDest.stream`, creado desde `karaokePitchDetectionAudioCtx`. Cerrar el contexto justo después de `recorder.stop()` terminaba las pistas del stream de mezcla y podía truncar la cola o el chunk final de la voz.
+   - **Solución:** el cierre se movió a `releaseKaraokeCaptureStreams()` (que ya se ejecuta cuando el recorder terminó) mediante `closeKaraokeAnalysisContext()`. Si hay recorders pendientes, `scheduleKaraokeAnalysisContextClose()` actúa como respaldo a los 3 s, capturando las referencias de esa sesión para no liberar por error una grabación nueva. El cierre es idempotente y los analysers se limpian igual que antes.
+
+**Prioridad media**
+
+3. **El audio de Biblioteca seguía sonando al salir de la pestaña (`modules/biblioteca.js`):** `playLibraryItem()` usa `new Audio()`, que no está en el DOM, así que la pausa de `document.querySelectorAll("audio")` de `cleanupTab()` no lo alcanzaba.
+   - **Solución:** registro central en `utils.js` (`registerAudio` / `unregisterAudio` / `pauseAllRegisteredAudio`). `cleanupTab()` pausa todos los reproductores registrados al inicio y, para Biblioteca, importa y ejecuta `stopLibraryAudio({ silent: true })`, que además limpia `libraryAudioPlayer` y su `src`. La opción `silent` evita el toast cuando no hay nada sonando.
+4. **La vista previa de Karaoke seguía sonando al cambiar de pestaña (`modules/karaoke.js`):** `destroyKaraoke()` solo pausaba la pista; `#karaokeVoicePlayer` continuaba. `clearMixResult()` vaciaba el DOM sin pausar antes el `<audio>` de la mezcla.
+   - **Solución:** `destroyKaraoke()` pausa `#karaokeVoicePlayer` y reinicia su tiempo sin borrar la toma (la vista previa y "Mezclar" siguen disponibles al volver). `clearMixResult()` pausa y da de baja el audio de la mezcla antes de revocar la URL. Ambos reproductores se registran para la limpieza centralizada.
+
+**Prioridad baja**
+
+5. **El timeout de 4 s de la vista previa no se aplicaba (`modules/worklets.js`):** `loadVocalGateProcessor(gateCtx, 4000)` pasaba un segundo argumento que la función ignoraba y `addModuleOnce()` fijaba 15 s.
+   - **Solución:** `addModuleOnce(audioContext, url, processorName, timeoutMs = 15000)` y `loadVocalGateProcessor(audioContext, timeoutMs = 15000)` propagan el valor; la vista previa usa 4 s reales y el pitch-shifter conserva los 15 s.
+6. **Flag global `libraryStoppingIntencionalmente` (`modules/biblioteca.js`):** un solo booleano para todos los reproductores podía silenciar el `error` real de un audio si el error falso del anterior no llegaba a dispararse.
+   - **Solución:** marca por instancia `audio._ignoreNextError` antes de vaciar `src`; el listener `error` la consume y se da de baja el elemento con `unregisterAudio()`. El flag global se eliminó.
+
+### Mejora estructural aplicada
+
+- **Registro de reproductores (`modules/utils.js`):** `pauseAllRegisteredAudio()` se ejecuta al inicio de `cleanupTab()`. Biblioteca registra su `new Audio()` y lo da de baja al terminar, fallar o detenerse; Karaoke registra `#karaokeVoicePlayer` y el `<audio>` de la mezcla. Esto cubre también futuras fugas de reproductores fuera del DOM.
+- **Tokens de sesión para hardware asíncrono:** además de `micTestSeq` en Config, se mantienen los patrones existentes de `karaokeStartSession` (karaoke), `recordingSession` (afinador) y `loadMicsSeq` (enumeración de dispositivos). Todos validan después de cada `await` antes de escribir estado compartido.
+
+### Verificación
+
+- `node --check script.js`, `modules/utils.js`, `modules/config.js`, `modules/biblioteca.js`, `modules/karaoke.js` y `modules/worklets.js`: OK (13/12/2026).
+- `npm.cmd test`: ejecutado tras los cambios; resultados en la sección 15.
+- Pruebas manuales recomendadas: doble clic en "Probar mic"; salir de Config durante el prompt de permiso; reproducir audio en Biblioteca y cambiar de pestaña; reproducir vista previa en Karaoke y cambiar de pestaña; grabar 3-5 s con dos micrófonos en modo no dúo y comprobar que el final de la voz no se corta.
+
+---
+
+## 15. Resumen de hallazgos y estado
 
 1. **AGENTS.md**: `vocal-gate-processor.js?v=2` corregido a `v3`; **[RESUELTO]** (verificado el 09/12/2026).
 2. **ARQUITECTURA.md**: `drawKaraokeMonitor`/`startKaraokeRecording`/`mixKaraoke` son exclusivas de `karaoke.js`; documentación corregida. **[RESUELTO]** *(detalle: sección 7).*
@@ -537,6 +575,13 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
     - Micrófonos flojos: `boostQuietPitchBuffer()` aplica ganancia solo a la copia de análisis (RMS 0.0015-0.006 → 0.01, tope ×8).
     - `micCount`: `getMicCount()` en `config.js`; el mic 2 solo se abre con 2 cantantes o Modo Dúo Split. Aviso si hay 2 cantantes sin split.
     - Prueba de micrófono alineada con karaoke (AGC off, ganancia ×3, escala ×220); color de banda sin redondear; `maxWidth` en letras.
+15. **Ciclo de vida de audio y micrófonos en pestañas (sección 14):** `[RESUELTO]` —
+    - Config: `micTestSeq` invalida pruebas de mic en vuelo tras cada `await`; doble clic y salida de Config ya no dejan streams huérfanos.
+    - Karaoke: el `AudioContext` de análisis se cierra en `releaseKaraokeCaptureStreams()` (después del `onstop`), con respaldo de 3 s por identidad de sesión; se elimina el cierre prematuro que podía truncar la voz en "2 mics no dúo".
+    - Biblioteca: `stopLibraryAudio({ silent: true })` desde `cleanupTab()` detiene el reproductor detached; el error falso se ignora con `_ignoreNextError` por instancia, no con un flag global.
+    - Karaoke: `destroyKaraoke()` pausa `#karaokeVoicePlayer` sin borrar la toma; `clearMixResult()` pausa el audio de la mezcla antes de vaciar el DOM.
+    - Worklets: `addModuleOnce(..., timeoutMs)` y `loadVocalGateProcessor(ctx, timeoutMs)`; la vista previa usa 4 s reales.
+    - Registro central `registerAudio` / `unregisterAudio` / `pauseAllRegisteredAudio` en `utils.js`, invocado al inicio de `cleanupTab()`.
 
 ### Verificación ejecutada
 
@@ -553,5 +598,9 @@ Además, la detección de valles por mínimos locales era frágil: dentro de un 
   - `node --check modules/karaoke.js`: OK.
   - `node --check modules/config.js`: OK.
   - Sin cambios en worklets/DSP: `npm.cmd test` no fue necesario (última ejecución OK).
+- **Ciclo de vida de audio y micrófonos (sección 14, 13/12/2026):**
+  - `node --check` en `script.js`, `modules/utils.js`, `modules/config.js`, `modules/biblioteca.js`, `modules/karaoke.js` y `modules/worklets.js`: todos OK.
+  - `npm.cmd test`: pitch-shifter OK (463.0 Hz, `max|L-R| = 0`, cero `NaN`) y vocal-gate OK (RMS ruido 7.34e-5, tono 0.242, cero `NaN`).
+  - Pendiente de prueba manual en navegador: doble clic en "Probar mic", salida de Config durante el permiso, cambio de pestaña con audio de Biblioteca/vista previa de Karaoke y final de una toma de 2 mics sin dúo.
 
 ---

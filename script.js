@@ -1,4 +1,4 @@
-import { $, toast, safeAdd } from "./modules/utils.js";
+import { $, toast, safeAdd, pauseAllRegisteredAudio } from "./modules/utils.js";
 
 // FIX #18: se eliminó la copia local de safeAdd (no idempotente, duplicaba
 // listeners). Ahora se usa el de utils.js (idempotente por WeakMap).
@@ -35,6 +35,11 @@ window.supabaseReady = false;
 // starts de karaoke en vuelo).
 async function cleanupTab(tabId) {
   try {
+    // Red de seguridad: pausa cualquier reproductor registrado (incluidos los
+    // `new Audio()` fuera del DOM y los previews de karaoke). Los destroys de
+    // cada módulo siguen haciendo su limpieza específica debajo.
+    pauseAllRegisteredAudio();
+
     if (tabId === "karaoke") {
       const { destroyKaraoke } = await import("./modules/karaoke.js?v=18");
       if (typeof destroyKaraoke === "function") destroyKaraoke();
@@ -60,7 +65,13 @@ async function cleanupTab(tabId) {
         try { a.pause(); } catch (e) {}
       });
     } else if (tabId === "biblioteca") {
-      // Pausar previews de audio al salir.
+      // Detener el reproductor de Biblioteca, que se crea con `new Audio()` y
+      // no está en el DOM (querySelectorAll no lo alcanza).
+      try {
+        const { stopLibraryAudio } = await import("./modules/biblioteca.js?v=4");
+        if (typeof stopLibraryAudio === "function") stopLibraryAudio({ silent: true });
+      } catch (e) {}
+      // Pausar además cualquier preview que sí esté en el DOM.
       document.querySelectorAll("audio").forEach((a) => {
         try { a.pause(); } catch (e) {}
       });
