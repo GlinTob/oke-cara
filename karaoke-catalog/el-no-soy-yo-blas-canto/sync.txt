@@ -1,7 +1,7 @@
 #TITLE:Él no soy yo
 #ARTIST:Blas Cantó
 #MP3:Blas Cantó - Él no soy yo.mp3
-#BPM:240,07
+#BPM:120
 #GAP:16763
 #MEDLEYSTARTBEAT:876
 #MEDLEYENDBEAT:1291
