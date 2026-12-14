@@ -23,6 +23,32 @@ export function safeAdd(id, event, handler, key = null) {
   el.addEventListener(event, handler);
 }
 
+// Registro de reproductores de audio activos. Incluye elementos creados con
+// `new Audio()` que no viven en el DOM (Biblioteca) y previews dinámicos de
+// Karaoke. `cleanupTab()` pausa el registro completo al salir de una pestaña,
+// sin depender de `document.querySelectorAll("audio")`.
+const _audioRegistrados = new Set();
+
+// Registra un elemento reproducible (Audio, HTMLAudioElement, etc.).
+export function registerAudio(el) {
+  if (!el || typeof el.pause !== "function") return el;
+  _audioRegistrados.add(el);
+  return el;
+}
+
+// Quita un reproductor del registro cuando se descarta o termina.
+export function unregisterAudio(el) {
+  if (el) _audioRegistrados.delete(el);
+}
+
+// Pausa todos los reproductores registrados. No borra src ni estado: los
+// módulos conservan sus referencias para poder reanudar o limpiar después.
+export function pauseAllRegisteredAudio() {
+  _audioRegistrados.forEach((el) => {
+    try { el.pause(); } catch (e) {}
+  });
+}
+
 // Confirmación no bloqueante. Devuelve una Promise<boolean> y usa el mismo
 // lenguaje visual que el resto de la app (evita confirm() nativo, que congela
 // el hilo y en móvil se ve fuera de contexto).

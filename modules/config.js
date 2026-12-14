@@ -23,6 +23,10 @@ const micTestState = {
   2: { audioContext: null, stream: null, analyser: null, animationId: null, timeoutId: null }
 };
 
+// Token por micrófono: invalida pruebas en vuelo cuando el usuario repite la
+// prueba, pulsa Detener o sale de Config mientras getUserMedia sigue pendiente.
+const micTestSeq = { 1: 0, 2: 0 };
+
 let activeAvatarUser = "P1";
 let settingsInitialized = false;
 // Índice del mazo de avatares por usuario y categoría (clave "P1-superheroes", etc.)
@@ -774,8 +778,10 @@ export function saveMicSelection(micNumber) {
 }
 
 export async function testMicrophone(micNumber) {
-  // 1. Detener prueba previa SOLO de este micrófono
+  // 1. Detener prueba previa SOLO de este micrófono e invalidar cualquier
+  // ejecución anterior que siga esperando permisos o re-enumerando.
   stopMicTest(micNumber);
+  const mySeq = ++micTestSeq[micNumber];
 
   const selectId = micNumber === 1 ? "mic1Select" : "mic2Select";
   const fillId = micNumber === 1 ? "mic1LevelFill" : "mic2LevelFill";
@@ -787,31 +793,56 @@ export async function testMicrophone(micNumber) {
 
   if (!select?.value) return alert("Selecciona un mic");
 
+  // Recursos locales de ESTA prueba. No se publican en micTestState hasta
+  // validar el token tras cada await; si la sesión cambió, se liberan aquí y
+  // no se pisan los de una prueba más reciente.
+  let stream = null;
+  let audioContext = null;
+
   try {
-    const state = micTestState[micNumber];
-    
     // Mismas constraints que karaoke: sin AEC/NS y SIN AGC (el AGC del
     // navegador es un lazo lento que karaoke no usa al grabar). La ganancia
     // ×3 de análisis se aplica más abajo para que la barra refleje el mismo
     // nivel que el medidor y el detector de pitch de karaoke.
-    state.stream = await navigator.mediaDevices.getUserMedia({
+    stream = await navigator.mediaDevices.getUserMedia({
       audio: { deviceId: { exact: select.value }, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     });
 
+    // Salir de Config o un segundo clic incrementan micTestSeq: esta ejecución
+    // ya es obsoleta y no debe encender el micrófono ni tocar el estado.
+    if (mySeq !== micTestSeq[micNumber]) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+
     // Ya hay permiso: re-enumerar para mostrar los nombres reales.
     try { await loadAvailableMics(); } catch (e) {}
+    if (mySeq !== micTestSeq[micNumber]) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
 
     const CtxCtor = window.AudioContext || window.webkitAudioContext;
-    state.audioContext = new CtxCtor();
-    if (state.audioContext.state === "suspended") {
-      await state.audioContext.resume();
+    audioContext = new CtxCtor();
+    if (audioContext.state === "suspended") {
+      await audioContext.resume();
     }
-    const source = state.audioContext.createMediaStreamSource(state.stream);
-    state.analyser = state.audioContext.createAnalyser();
+    if (mySeq !== micTestSeq[micNumber]) {
+      stream.getTracks().forEach(t => t.stop());
+      if (audioContext.state !== "closed") audioContext.close().catch(() => {});
+      return;
+    }
+
+    // Sesión vigente: publicar los recursos para que stopMicTest los controle.
+    const state = micTestState[micNumber];
+    state.stream = stream;
+    state.audioContext = audioContext;
+    const source = audioContext.createMediaStreamSource(stream);
+    state.analyser = audioContext.createAnalyser();
     state.analyser.fftSize = 512;
     // Misma ganancia ×3 que la ruta de análisis de karaoke. Solo afecta a la
     // barra de prueba; el stream que se graba sigue crudo.
-    const analysisGain = state.audioContext.createGain();
+    const analysisGain = audioContext.createGain();
     analysisGain.gain.value = 3;
     source.connect(analysisGain);
     analysisGain.connect(state.analyser);
@@ -823,7 +854,7 @@ export async function testMicrophone(micNumber) {
     if (status) status.innerText = "🎤 Probando...";
 
     function draw() {
-      if (!state.stream) return;
+      if (!state.stream || mySeq !== micTestSeq[micNumber]) return;
       state.animationId = requestAnimationFrame(draw);
       
       state.analyser.getFloatTimeDomainData(timeData);
@@ -843,6 +874,20 @@ export async function testMicrophone(micNumber) {
     state.timeoutId = setTimeout(() => stopMicTest(micNumber), 5000);
 
   } catch (err) {
+    // Si el fallo ocurre antes de publicar en micTestState, liberar los
+    // recursos locales (p. ej. resume() rechazado). Es idempotente con
+    // stopMicTest si ya estaban publicados.
+    if (stream) {
+      try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    }
+    if (audioContext && audioContext.state !== "closed") {
+      try { audioContext.close().catch(() => {}); } catch (e) {}
+    }
+
+    // Si otra prueba más reciente tomó el control, no detenerla ni mostrar
+    // el error de una sesión que ya fue reemplazada.
+    if (mySeq !== micTestSeq[micNumber]) return;
+
     // C3: stopMicTest() resetea el status a "Haz clic para probar"; por eso el
     // mensaje de error se pintaba y se borraba en el mismo instante. Primero
     // limpiamos y después escribimos el diagnóstico real.
@@ -864,6 +909,9 @@ export function stopMicTest(micNumber, uiFeedback = false) {
   const state = micNumber ? micTestState[micNumber] : null;
   
   if (state) {
+    // Invalida cualquier prueba en vuelo para este micrófono (doble clic,
+    // salida de Config durante el prompt de permiso, etc.).
+    micTestSeq[micNumber]++;
     if (state.animationId) cancelAnimationFrame(state.animationId);
     if (state.timeoutId) clearTimeout(state.timeoutId);
     if (state.stream) {

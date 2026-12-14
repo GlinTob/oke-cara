@@ -1,4 +1,4 @@
-﻿import { $, toast, confirmDialog } from "./utils.js"; 
+﻿import { $, toast, confirmDialog, registerAudio, unregisterAudio } from "./utils.js"; 
 
 /** 
  * MÓDULO BIBLIOTECA — Gestor de Almacenamiento Remoto, Sincronización Supabase y Cargas R2
@@ -50,9 +50,9 @@ export function invalidateLibraryCache() {
 // Audio en reproducción (solo uno a la vez en Biblioteca).
 let libraryAudioPlayer = null;
 let libraryPlayingItemId = null;
-// Flag para ignorar el evento 'error' cuando detenemos intencionalmente el audio
-// (cambiar src a "" dispara un error falso en el navegador).
-let libraryStoppingIntencionalmente = false;
+// NOTA: el "ignorar el siguiente error" ya no es un flag global. Cada elemento
+// lleva su propia marca `_ignoreNextError` al vaciar `src`, para que el error
+// falso de un reproductor no silencie un fallo real de otro.
 
 /**
  * Actualiza el estado disabled de los botones de audio (play/pausa/stop) en
@@ -847,37 +847,50 @@ export async function playLibraryItem(item) {
     toast("Este archivo no tiene audio para reproducir.", "warn");
     return;
   }
+
+  let audio = null;
+
   try {
     // Si hay otro audio sonando, lo detenemos antes de iniciar este.
     if (libraryAudioPlayer) {
-      libraryStoppingIntencionalmente = true;
-      libraryAudioPlayer.pause();
-      libraryAudioPlayer.src = "";
+      const anterior = libraryAudioPlayer;
+      anterior._ignoreNextError = true;
+      unregisterAudio(anterior);
+      anterior.pause();
+      anterior.src = "";
       libraryAudioPlayer = null;
       libraryPlayingItemId = null;
     }
 
-    const audio = new Audio(audioUrl);
+    audio = new Audio(audioUrl);
+    registerAudio(audio);
     libraryAudioPlayer = audio;
     libraryPlayingItemId = item.id;
 
     audio.addEventListener("ended", () => {
-      libraryAudioPlayer = null;
-      libraryPlayingItemId = null;
+      unregisterAudio(audio);
+      if (libraryAudioPlayer === audio) {
+        libraryAudioPlayer = null;
+        libraryPlayingItemId = null;
+      }
       // Solo al terminar por sí solo refrescamos para deshabilitar pausa/stop.
       refreshAudioButtons();
     });
 
     audio.addEventListener("error", (err) => {
-      // Si estamos deteniendo intencionalmente, ignorar el error falso que
-      // dispara el navegador al vaciar el src.
-      if (libraryStoppingIntencionalmente) {
-        libraryStoppingIntencionalmente = false;
+      // El navegador dispara un error falso al vaciar el src para detener.
+      // La marca vive en ESTE elemento, no en un flag global compartido.
+      if (audio._ignoreNextError) {
+        audio._ignoreNextError = false;
+        unregisterAudio(audio);
         return;
       }
       console.error("Error de reproducción:", err);
-      libraryAudioPlayer = null;
-      libraryPlayingItemId = null;
+      unregisterAudio(audio);
+      if (libraryAudioPlayer === audio) {
+        libraryAudioPlayer = null;
+        libraryPlayingItemId = null;
+      }
       toast("Error al reproducir el audio.", "error");
       refreshAudioButtons();
     });
@@ -886,6 +899,21 @@ export async function playLibraryItem(item) {
     console.log(`[Biblioteca] Reproduciendo: ${item.name} (${audioUrl})`);
     refreshAudioButtons();
   } catch (err) {
+    // Si play() se rechaza (autoplay, archivo ilegible), no dejar el Audio
+    // registrado ni el estado de reproducción "fantasma".
+    if (audio) {
+      // Marcar antes de vaciar el src: el error falso de la limpieza no debe
+      // sumar un segundo toast al error real que ya se muestra abajo.
+      audio._ignoreNextError = true;
+      unregisterAudio(audio);
+      try { audio.pause(); } catch (e) {}
+      try { audio.src = ""; } catch (e) {}
+      if (libraryAudioPlayer === audio) {
+        libraryAudioPlayer = null;
+        libraryPlayingItemId = null;
+      }
+      refreshAudioButtons();
+    }
     console.error("Error reproduciendo audio:", err);
     toast("No se pudo reproducir el audio: " + (err?.message || "inténtalo de nuevo."), "error");
   }
@@ -894,9 +922,10 @@ export async function playLibraryItem(item) {
 /**
  * Pausa el audio actualmente en reproducción en Biblioteca.
  */
-export function pauseLibraryAudio() {
+export function pauseLibraryAudio(options = {}) {
+  const silent = typeof options === "boolean" ? options : options?.silent === true;
   if (!libraryAudioPlayer) {
-    toast("No hay audio reproduciéndose.", "info");
+    if (!silent) toast("No hay audio reproduciéndose.", "info");
     return;
   }
   libraryAudioPlayer.pause();
@@ -907,14 +936,17 @@ export function pauseLibraryAudio() {
 /**
  * Detiene el audio actualmente en reproducción en Biblioteca.
  */
-export function stopLibraryAudio() {
-  if (!libraryAudioPlayer) {
-    toast("No hay audio reproduciéndose.", "info");
+export function stopLibraryAudio(options = {}) {
+  const silent = typeof options === "boolean" ? options : options?.silent === true;
+  const audio = libraryAudioPlayer;
+  if (!audio) {
+    if (!silent) toast("No hay audio reproduciéndose.", "info");
     return;
   }
-  libraryStoppingIntencionalmente = true;
-  libraryAudioPlayer.pause();
-  libraryAudioPlayer.src = "";
+  audio._ignoreNextError = true;
+  unregisterAudio(audio);
+  audio.pause();
+  audio.src = "";
   libraryAudioPlayer = null;
   libraryPlayingItemId = null;
   console.log("[Biblioteca] Audio detenido.");

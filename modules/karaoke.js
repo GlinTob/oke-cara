@@ -1,4 +1,4 @@
-import { $, toast } from "./utils.js";
+import { $, toast, registerAudio, unregisterAudio } from "./utils.js";
 import { getLibraryItemsByIdFromSupabase, getLibraryItemsByTypeFromSupabase, saveToLibrary } from "./biblioteca.js?v=4";
 // FIX #17: removido `destroyAudioController` del import. Se mantiene el
 // singleton vivo durante toda la sesión (no se destruye en flujos normales)
@@ -80,6 +80,10 @@ let karaokeMediaRecorder2 = null;
 let karaokeDuoP2Active = false;
 let karaokeDuoCombined = false;
 let karaokeFinalizeTimeout = null;
+// Cierre diferido del AudioContext de análisis: en modo "2 mics no dúo" el
+// MediaRecorder consume mixerDest.stream de ese contexto; cerrarlo antes del
+// último dataavailable trunca la cola de la voz.
+let karaokeAnalysisCloseTimer = null;
 let karaokePitchDetectionAudioCtx = null;
 let karaokePitchDetectionAnalyser = null;
 let karaokeSplitAnalyser2 = null;
@@ -1002,6 +1006,13 @@ let karaokeMonitorOn = false;
 
 function revokePreviewUrl() {
   if (karaokePreviewUrl) {
+    // Pausar antes de revocar: si el <audio> seguía reproduciendo la vista
+    // previa, revocar el blob a mitad de reproducción deja el elemento con un
+    // src inválido y puede disparar un error espurio al publicar la siguiente.
+    const voicePlayer = $("karaokeVoicePlayer");
+    if (voicePlayer) {
+      try { voicePlayer.pause(); } catch (e) {}
+    }
     try { URL.revokeObjectURL(karaokePreviewUrl); } catch (e) {}
     karaokePreviewUrl = null;
   }
@@ -1128,6 +1139,9 @@ async function publishVoicePreview(blob, enableMix = true) {
     karaokePreviewUrl = URL.createObjectURL(previewBlob);
     voicePlayer.src = karaokePreviewUrl;
     voicePlayer.controls = true;
+    // Registrar el reproductor para que cleanupTab lo pause aunque la vista
+    // previa siga sonando al cambiar de pestaña.
+    registerAudio(voicePlayer);
   } catch (e) {
     console.warn("No se pudo publicar la vista previa de voz:", e);
   }
@@ -1835,6 +1849,69 @@ function releaseKaraokeCaptureStreams() {
     try { karaokeStream2.getTracks().forEach(t => t.stop()); } catch (e) {}
     karaokeStream2 = null;
   }
+  // El contexto se cierra aquí y no en stopKaraokeRecording(): el stream de
+  // mezcla que alimenta al MediaRecorder le pertenece, así que solo es seguro
+  // cerrarlo cuando el recorder ya entregó su chunk final (onstop).
+  closeKaraokeAnalysisContext();
+}
+
+function closeKaraokeAnalysisContext() {
+  if (karaokeAnalysisCloseTimer) {
+    clearTimeout(karaokeAnalysisCloseTimer);
+    karaokeAnalysisCloseTimer = null;
+  }
+  const ctx = karaokePitchDetectionAudioCtx;
+  karaokePitchDetectionAudioCtx = null;
+  karaokePitchDetectionAnalyser = null;
+  karaokeSplitAnalyser2 = null;
+  if (ctx && ctx.state !== "closed") {
+    try {
+      const cierre = ctx.close();
+      if (cierre && typeof cierre.catch === "function") cierre.catch(() => {});
+    } catch (e) {}
+  }
+}
+
+// Respaldo: si ningún onstop llega (navegador colgado), liberar la captura y
+// cerrar el contexto pasados 3 s. Captura las referencias de ESTA sesión para
+// no tocar por error los recursos de una grabación nueva que haya empezado
+// mientras el temporizador seguía pendiente.
+function scheduleKaraokeAnalysisContextClose(ms = 3000) {
+  if (karaokeAnalysisCloseTimer) clearTimeout(karaokeAnalysisCloseTimer);
+  const ctx = karaokePitchDetectionAudioCtx;
+  const streamA = karaokeStream;
+  const streamB = karaokeStream2;
+  karaokeAnalysisCloseTimer = setTimeout(() => {
+    karaokeAnalysisCloseTimer = null;
+    let liberado = false;
+
+    if (ctx && karaokePitchDetectionAudioCtx === ctx) {
+      karaokePitchDetectionAudioCtx = null;
+      karaokePitchDetectionAnalyser = null;
+      karaokeSplitAnalyser2 = null;
+      if (ctx.state !== "closed") {
+        try {
+          const cierre = ctx.close();
+          if (cierre && typeof cierre.catch === "function") cierre.catch(() => {});
+        } catch (e) {}
+      }
+      liberado = true;
+    }
+    if (streamA && karaokeStream === streamA) {
+      try { streamA.getTracks().forEach(t => t.stop()); } catch (e) {}
+      karaokeStream = null;
+      liberado = true;
+    }
+    if (streamB && karaokeStream2 === streamB) {
+      try { streamB.getTracks().forEach(t => t.stop()); } catch (e) {}
+      karaokeStream2 = null;
+      liberado = true;
+    }
+
+    if (liberado) {
+      console.warn("⚠️ onstop tardío: liberando captura de karaoke por timeout.");
+    }
+  }, ms);
 }
 
 export function stopKaraokeRecording() {
@@ -1888,15 +1965,18 @@ export function stopKaraokeRecording() {
   // blob finalice, o el chunk final llega vacío y la voz "no se graba").
   if (!pendingA && !pendingB) {
     releaseKaraokeCaptureStreams();
-  } else if (karaokeDuoSplitMode) {
-    // Watchdog por si algún onstop no llega: publica lo que haya.
-    scheduleFinalizeWatchdog();
+  } else {
+    // En "2 mics no dúo" el MediaRecorder consume mixerDest.stream, que
+    // pertenece a este AudioContext: cerrarlo ahora truncaría el chunk final.
+    // Se cierra en releaseKaraokeCaptureStreams() al llegar el onstop; el
+    // temporizador es el respaldo si ese onstop nunca llega.
+    scheduleKaraokeAnalysisContextClose();
+    if (karaokeDuoSplitMode) {
+      // Watchdog por si algún onstop no llega: publica lo que haya.
+      scheduleFinalizeWatchdog();
+    }
   }
 
-  if (karaokePitchDetectionAudioCtx && karaokePitchDetectionAudioCtx.state !== "closed") {
-    try { karaokePitchDetectionAudioCtx.close(); } catch (e) {}
-  }
-  karaokePitchDetectionAudioCtx = null;
   karaokePitchDetectionAnalyser = null;
   karaokeSplitAnalyser2 = null;
   resetMicLevelBars();
@@ -1961,11 +2041,20 @@ export function stopKaraokeRecording() {
 // onstop publica la voz) y la pista se pausa. Sin esto, mic, pista, RAF y
 // AudioContext seguían vivos en otras pestañas.
 function clearMixResult() {
+  const resultDiv = $("karaokeMixResult");
+  // Pausar el audio de la mezcla antes de quitarlo del DOM: innerHTML = ""
+  // no detiene por sí solo un <audio> que esté reproduciendo.
+  if (resultDiv) {
+    resultDiv.querySelectorAll("audio").forEach((audio) => {
+      unregisterAudio(audio);
+      try { audio.pause(); } catch (e) {}
+      try { audio.currentTime = 0; } catch (e) {}
+    });
+  }
   if (karaokeMixUrl) {
     try { URL.revokeObjectURL(karaokeMixUrl); } catch (e) {}
     karaokeMixUrl = null;
   }
-  const resultDiv = $("karaokeMixResult");
   if (resultDiv) resultDiv.innerHTML = "";
 }
 
@@ -1982,6 +2071,13 @@ export function destroyKaraoke() {
     stopKaraokeRecording();
   } else if (track && !track.paused) {
     try { track.pause(); } catch (e) {}
+  }
+  // Pausar la vista previa de voz sin borrar la toma: al volver a la pestaña
+  // el reproductor y el botón "Mezclar" siguen disponibles.
+  const voicePlayer = $("karaokeVoicePlayer");
+  if (voicePlayer) {
+    try { voicePlayer.pause(); } catch (e) {}
+    try { voicePlayer.currentTime = 0; } catch (e) {}
   }
   clearMixResult();
 }
@@ -2560,6 +2656,9 @@ export async function mixKaraoke() {
     btn.disabled = true;
   }
 
+  // Detener y revocar la mezcla anterior antes de reemplazar el DOM: si el
+  // usuario vuelve a mezclar mientras escucha, el audio viejo no debe seguir.
+  clearMixResult();
   if (resultDiv) {
     resultDiv.innerHTML = "<p style='color: var(--text-muted);'>Uniendo la pista y tu voz. Esto puede tardar unos segundos...</p>";
   }
@@ -2752,6 +2851,10 @@ export async function mixKaraoke() {
           <button id="saveMixToLibBtn" type="button" style="flex: 1; background: #3b82f6; color: white;">📁 Guardar en Biblioteca</button>
         </div>
       `;
+
+      // Registrar el audio de la mezcla para la limpieza centralizada.
+      const mixAudio = resultDiv.querySelector("audio");
+      if (mixAudio) registerAudio(mixAudio);
 
       const saveBtn = $("saveMixToLibBtn");
       if (saveBtn) {
