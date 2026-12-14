@@ -30,6 +30,12 @@
       "title": "Te Regalo",
       "artist": "Carlos Baute",
       "folder": "te-regalo-carlos-baute"
+    },
+    {
+      "id": "te-sone-aleks-syntek",
+      "title": "Te Soñé",
+      "artist": "Aleks Syntek",
+      "folder": "te-sone-aleks-syntek"
     }
   ]
 }
