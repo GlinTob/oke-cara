@@ -1,6 +1,6 @@
 #TITLE:El cigarrillo
 #ARTIST:Ana Gabriel
-#BPM:323,8
+#BPM:120
 #GAP:13400
 : 0 11 9 Anoche 
 : 7 14 7 estuve 
