@@ -1,7 +1,7 @@
 #TITLE:El cigarrillo
 #ARTIST:Ana Gabriel
 #MP3:Ana Gabriel - El cigarrillo.mp3
-#BPM:120
+#BPM:323,8
 #GAP:13400
 : 0 1 9 A
 : 2 3 9 no
