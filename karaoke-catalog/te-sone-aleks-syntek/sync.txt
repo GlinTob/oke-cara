@@ -1,267 +1,201 @@
-#TITLE:Pelo suelto
-#ARTIST:Desconocido
-#MP3:Pelo suelto.mp3
+#TITLE:Te soñé
+#ARTIST:Aleks Syntek
+#MP3:Aleks Syntek - Te soñé.mp3
 #BPM:120
-#GAP:27427
-#DUETSINGERP1:P1
-#DUETSINGERP2:P2
-DUO
-: 0 8 0 Amanece 
-: 8 1 0 y 
-: 9 3 2 son 
-: 12 4 2 casi 
-: 17 3 2 las 
-: 20 4 16 diez
-- 25
-: 25 9 15 Nunca 
-: 34 8 13 tomo 
-: 42 8 -1 café 
-: 49 4 15 en 
-: 53 4 15 la 
-: 57 11 15 mañana
-- 68
-: 68 2 4 La 
-: 70 8 4 ansiedad 
-: 78 2 4 me 
-: 80 4 2 pasa 
-: 84 1 2 a 
-: 84 7 4 visitar
-- 91
-: 91 1 0 A 
-: 92 6 2 veces 
-: 99 3 0 me 
-: 101 10 4 preocupo 
-: 112 4 0 por 
-: 116 5 9 nada
-- 121
-: 121 12 0 ¿Qué 
-: 133 6 4 va 
-: 139 3 7 a 
-: 142 9 2 ser 
-: 152 6 4 de 
-: 158 6 0 ti 
-: 164 25 0 conmigo?
-- 189
-: 189 14 -3 ¿Qué 
-: 203 7 4 va 
-: 210 4 2 a 
-: 213 11 2 ser 
-: 224 7 -3 de 
-: 231 7 -3 mí 
-: 238 28 -3 contigo?
-- 266
-: 266 2 4 La 
-: 268 7 4 verdad, 
-: 275 3 1 soy 
-: 278 2 2 un 
-: 280 4 2 pibe 
-: 284 6 4 normal
-- 289
-: 289 7 0 Solo 
-: 297 5 2 que 
-: 302 4 4 me 
-: 306 4 0 la 
-: 309 7 0 paso 
-: 317 15 0 viajando
-- 331
-: 331 5 0 Hablé 
-: 336 2 4 de 
-: 338 4 0 vos, 
-: 342 2 0 le 
-: 344 5 2 conté 
-: 349 1 -5 a 
-: 350 2 0 mi 
-: 352 4 4 mamá
-- 356
-: 356 1 14 Y 
-: 357 3 2 me 
-: 360 6 14 dijo 
-: 365 4 14 que 
-: 369 6 2 siga 
-: 375 10 0 remando
-- 385
-: 385 14 0 ¿Qué 
-: 399 7 4 va 
-: 405 3 7 a 
-: 409 10 2 ser 
-: 419 7 4 de 
-: 426 7 0 ti 
-: 433 28 0 conmigo?
-- 461
-: 461 2 0 De 
-: 463 9 0 momento, 
-: 472 5 11 llevo 
-: 477 2 0 el 
-: 479 4 0 pelo 
-: 484 6 0 suelto
-- 490
-: 490 7 0 Nada 
-: 497 4 0 va 
-: 501 2 0 a 
-: 503 13 0 sacarme 
-: 516 4 0 de 
-: 519 7 0 aquí
-- 527
-: 527 3 0 Tú, 
-: 530 9 0 contento, 
-: 539 6 0 fluyes 
-: 545 3 0 con 
-: 548 2 0 el 
-: 550 6 -8 viento
-- 557
-: 557 8 11 Nada 
-: 565 4 0 va 
-: 569 2 14 a 
-: 571 16 9 alejarte 
-: 587 4 11 de 
-: 591 4 11 mí
-- 595
-P2
-: 595 4 0 Llega 
-: 599 2 2 la 
-: 601 4 2 noche 
-: 605 1 2 y 
-: 606 6 0 siempre 
-: 612 5 0 quiero 
-: 616 4 4 salir
-- 620
-: 620 3 0 No 
-: 624 5 0 soy 
-: 628 5 0 fan 
-: 633 3 4 de 
-: 636 13 0 quedarme 
-: 649 3 0 en 
-: 652 3 0 la 
-: 656 6 0 cama
-- 662
-P1
-: 662 2 14 De 
-: 664 8 17 fútbol, 
-: 672 2 12 te 
-: 674 7 14 podría 
-: 681 6 16 decir
-- 687
-: 687 4 0 Que, 
-: 690 2 12 al 
-: 692 5 14 final, 
-: 697 2 15 yo 
-: 699 2 14 le 
-: 701 6 0 apuesto 
-: 707 2 14 al 
-: 709 3 12 que 
-: 712 4 9 gana
-- 715
-DUO
-: 715 8 0 ¿Qué 
-: 723 4 2 va 
-: 727 2 4 a 
-: 729 6 4 ser 
-: 735 4 7 de 
-: 739 4 0 mí 
-: 742 16 2 contigo?
-- 758
-: 758 2 -8 De 
-: 760 9 -8 momento, 
-: 769 6 -8 llevo 
-: 775 2 -8 el 
-: 777 4 17 pelo 
-: 781 7 -6 suelto
-- 788
-: 788 7 0 Nada 
-: 795 4 0 va 
-: 798 2 0 a 
-: 800 12 15 sacarme 
-: 813 4 0 de 
-: 816 7 0 aquí
-- 823
-: 823 3 0 Tú, 
-: 827 10 0 contento, 
-: 836 6 14 fluyes 
-: 843 3 16 con 
-: 846 2 11 el 
-: 848 6 0 viento
-- 854
-: 854 36 -1 Nada 
-: 890 18 26 va 
-: 908 9 -1 a 
-: 917 71 -1 alejarte 
-: 988 18 27 de 
-: 1006 18 -1 mí
-- 1024
-: 1024 2 0 De 
-: 1026 9 0 momento, 
-: 1035 5 0 llevo 
-: 1040 2 0 el 
-: 1042 4 16 pelo 
-: 1047 6 0 suelto
-- 1053
-: 1053 7 0 Nada 
-: 1060 4 -3 va 
-: 1064 2 0 a 
-: 1066 13 0 sacarme 
-: 1078 4 0 de 
-: 1082 7 0 aquí
-- 1089
-: 1089 3 0 Tú, 
-: 1092 9 0 contento, 
-: 1102 6 0 fluyes 
-: 1108 3 0 con 
-: 1111 2 0 el 
-: 1113 6 0 viento
-- 1119
-: 1119 8 0 Nada 
-: 1127 4 0 va 
-: 1131 2 0 a 
-: 1133 16 -5 alejarte 
-: 1148 4 0 de 
-: 1152 4 16 mí
-- 1156
-: 1156 9 -3 Cuánta 
-: 1166 17 -3 fascinación 
-: 1183 8 -3 verte 
-: 1191 2 -3 a 
-: 1192 3 -3 un 
-: 1196 6 -3 lado 
-: 1202 3 -3 de 
-: 1205 3 0 la 
-: 1208 8 -3 cama, 
-: 1216 6 -3 cama
-- 1222
-: 1222 5 0 Una 
-: 1227 9 12 nueva 
-: 1236 14 0 canción, 
-: 1250 5 0 una 
-: 1256 9 -7 nueva 
-: 1264 18 0 madrugada, 
-: 1282 7 19 -ada
-- 1289
-: 1289 9 0 Cuánta 
-: 1298 17 0 fascinación 
-: 1315 8 0 verte 
-: 1323 2 7 a 
-: 1325 3 7 un 
-: 1328 6 27 lado 
-: 1334 3 5 de 
-: 1337 3 13 la 
-: 1340 8 11 cama, 
-: 1348 6 0 cama
-- 1354
-: 1354 4 0 Una 
-: 1358 7 0 nueva 
-: 1365 11 0 canción, 
-: 1376 4 -5 una 
-: 1380 7 0 nueva 
-: 1387 14 14 madrugada, 
-: 1401 6 12 -ada
-- 1406
-: 1406 65 0 Cuánta 
-: 1471 118 0 fascinación 
-: 1589 54 0 verte 
-: 1643 11 0 a 
-: 1654 22 0 un 
-: 1675 43 0 lado 
-: 1718 22 0 de 
-: 1740 22 0 la 
-: 1761 43 0 cama
-- 1804
+#GAP:24927
+: 0 3 12 Te 
+: 3 12 14 soñé 
+- 51
+: 22 4 8 estaba 
+: 27 8 9 despierto 
+: 33 2 16 y 
+: 36 2 12 te 
+: 39 4 9 miré 
+- 126
+: 48 8 15 Pensé 
+: 51 4 10 en 
+- 158
+: 60 9 16 soñar 
+- 193
+: 73 1 8 pues 
+: 74 1 9 no 
+: 76 3 9 creí 
+: 80 1 11 que 
+: 82 7 10 fuera 
+: 89 4 4 real 
+- 258
+: 97 4 9 Tanta 
+: 101 5 16 suerte 
+: 104 2 12 al 
+: 107 10 11 despertar 
+- 325
+: 122 1 8 y 
+: 123 6 9 mirarte 
+: 129 13 10 descansar 
+- 392
+: 147 6 6 Segura 
+: 152 1 11 y 
+: 153 7 9 junto 
+: 158 3 10 a 
+: 162 16 9 mi 
+- 515
+: 261 3 12 Te 
+: 264 11 14 soñé 
+- 753
+: 283 1 8 y 
+: 283 4 8 estabas 
+: 288 2 9 tan 
+: 291 4 15 bella 
+: 295 3 9 tan 
+: 299 6 10 mujer 
+- 830
+: 308 9 15 Pensé 
+: 312 5 11 en 
+- 861
+: 320 9 14 soñar 
+- 898
+: 334 1 9 pues 
+: 335 1 8 no 
+: 337 6 8 podía 
+: 341 14 11 imaginar 
+- 966
+: 359 1 7 Que 
+: 360 6 9 seria 
+: 367 4 11 de 
+: 371 2 9 mi 
+: 374 4 6 vida 
+: 378 3 11 sin 
+: 383 2 13 tu 
+: 383 11 13 amor 
+- 1072
+: 400 3 9 Sin 
+: 404 2 11 tu 
+: 407 15 13 calor 
+- 1155
+: 436 6 12 Tuve 
+: 442 8 13 momentos 
+- 1219
+: 453 1 18 de 
+: 455 9 20 profunda 
+: 465 13 11 soledad 
+- 1300
+: 483 3 9 Y 
+: 483 7 9 ahora 
+: 491 3 15 no 
+: 495 2 11 lo 
+: 498 6 11 creo 
+- 1366
+: 507 2 9 y 
+: 510 4 10 junto 
+: 513 1 13 a 
+: 515 3 17 ti 
+: 519 3 12 me 
+: 519 9 12 encuentro 
+- 1429
+: 531 13 13 Desesperado 
+- 1474
+: 547 4 13 estuve 
+: 550 1 20 a 
+: 552 7 18 punto 
+: 559 1 16 de 
+: 561 11 12 caer 
+- 1556
+: 578 3 9 y 
+: 578 14 9 apareciste 
+: 590 2 12 un 
+: 593 5 11 día 
+- 1620
+: 601 8 9 llegando 
+: 608 5 13 hasta 
+: 614 3 11 mi 
+: 617 7 10 vida 
+- 1689
+: 627 1 11 y 
+: 629 2 12 te 
+: 632 14 9 soñé 
+- 1760
+: 664 3 12 Te 
+: 667 11 14 soñé 
+- 1842
+: 686 4 8 estaba 
+: 691 8 9 despierto 
+: 697 2 16 y 
+: 700 2 12 te 
+: 703 5 9 mire 
+- 1918
+: 712 9 15 Pensé 
+: 715 5 11 en 
+- 1950
+: 723 9 14 soñar 
+- 1985
+: 737 1 8 pues 
+: 738 1 9 no 
+: 740 4 9 creí 
+: 745 1 11 que 
+: 746 7 10 fuera 
+: 753 4 4 real 
+- 2051
+: 761 3 8 Tanta 
+: 765 5 16 suerte 
+: 768 2 12 al 
+: 771 12 11 despertar 
+- 2118
+: 786 1 8 y 
+: 788 6 9 mirarte 
+: 793 13 10 descansar 
+- 2185
+: 811 6 6 Segura 
+: 816 1 11 y 
+: 817 8 9 junto 
+: 822 4 10 a 
+: 826 14 9 mi 
+- 2278
+: 851 6 12 Tuve 
+: 857 9 13 momentos 
+- 2339
+: 868 1 18 de 
+: 870 10 20 profunda 
+: 880 14 11 soledad 
+- 2421
+: 898 3 9 Y 
+: 898 7 9 ahora 
+: 906 3 15 no 
+: 911 2 11 lo 
+: 914 6 11 creo 
+- 2486
+: 922 2 9 y 
+: 925 4 10 junto 
+: 928 1 13 a 
+: 930 3 17 ti 
+: 934 2 12 me 
+: 934 9 12 encuentro 
+- 2551
+: 946 13 13 Desesperado 
+- 2594
+: 962 4 13 estuve 
+: 965 1 20 a 
+: 967 6 18 punto 
+: 974 2 16 de 
+: 977 10 12 caer 
+- 2673
+: 993 3 9 y 
+: 993 14 9 apareciste 
+: 1005 2 12 un 
+: 1008 4 11 día 
+- 2742
+: 1017 7 9 llegando 
+: 1023 5 13 hasta 
+: 1029 3 11 mi 
+: 1032 8 10 vida 
+- 2810
+: 1042 1 11 y 
+: 1044 3 12 te 
+: 1047 17 9 soñé 
+- 2905
+: 1173 5 9 Estaba 
+: 1179 9 13 despierto 
+: 1189 1 9 y 
+: 1191 12 9 te 
+- 3257
+: 1209 29 10 soñé 
 E
