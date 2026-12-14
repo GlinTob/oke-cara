@@ -1,12 +1,5 @@
 #TITLE:El cigarrillo
 #ARTIST:Ana Gabriel
-#CREATOR:DaVIch0
-#LANGUAGE:Espa�ol
-#YEAR:1997
-#MP3:Ana Gabriel - El cigarrillo.mp3
-#COVER:Ana Gabriel - El cigarrillo [CO].jpg
-#VIDEO:Ana Gabriel - El cigarrillo.avi
-#VIDEOGAP:4.6
 #BPM:323,8
 #GAP:13400
 : 0 11 9 Anoche 
