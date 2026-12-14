@@ -1395,21 +1395,56 @@ export function clearUploadSelection() {
  * con el campo `lyrics` de la tabla library (cada segmento tiene start, end,
  * text, parte, renglon y words[] con start/end/midi/parte).
  */
-function parsearSyncTxt(texto) {
+/**
+ * Parsea un archivo sync.txt (formato UltraStar) a segmentos de letra con tiempos.
+ * 
+ * Formato esperado:
+ *   # comentarios (se ignoran)
+ *   P1 / P2 / DUO  → cambia la parte cantante actual
+ *   : start dur pitch palabra  → palabra (tiempos en décimas de segundo)
+ *   - tiempoFin                → separador de línea/renglón
+ *   E                          → fin de archivo
+ * 
+ * Devuelve { segmentos, textoPlano, gapOffsetMs } donde segmentos es un array compatible
+ * con el campo `lyrics` de la tabla library (cada segmento tiene start, end,
+ * text, parte, renglon y words[] con start/end/midi/parte).
+ * 
+ * @param {string} texto - Contenido del archivo sync.txt
+ * @param {Object} options - Opciones de parseo
+ * @param {boolean} options.aplicarGap - Si true (default), aplica el #GAP del UltraStar.
+ *   Para catálogo karaoke usar false (audios sin intro instrumental).
+ */
+/**
+ * Parsea un archivo sync.txt (formato UltraStar) a segmentos de letra con tiempos.
+ * 
+ * Formato esperado:
+ *   # comentarios (se ignoran)
+ *   P1 / P2 / DUO  → cambia la parte cantante actual
+ *   : start dur pitch palabra  → palabra (tiempos en décimas de segundo)
+ *   - tiempoFin                → separador de línea/renglón
+ *   E                          → fin de archivo
+ * 
+ * Devuelve { segmentos, textoPlano, gapOffsetMs } donde segmentos es un array compatible
+ * con el campo `lyrics` de la tabla library (cada segmento tiene start, end,
+ * text, parte, renglon y words[] con start/end/midi/parte).
+ * 
+ * @param {string} texto - Contenido del archivo sync.txt
+ * @param {Object} options - Opciones de parseo
+ * @param {boolean} options.aplicarGap - Si true (default), aplica el #GAP del UltraStar.
+ *   Para catálogo karaoke usar false (audios sin intro instrumental).
+ */
+function parsearSyncTxt(texto, { aplicarGap = true } = {}) {
   const lineas = texto.split(/\r\n|\r|\n/);
   const segmentos = [];
   let palabrasLinea = [];
   let parteActual = "DUO";
   let renglon = 0;
   let textoLinea = "";
-  // #GAP viene en milisegundos (UltraStar): es la intro instrumental antes
-  // de que empiece la voz. Se suma a todos los tiempos para que las letras
-  // no empiecen en t=0 sino cuando realmente comienza el canto.
   let gapOffsetMs = 0;
   let gapOffsetS = 0;
 
-  function aplicarGap(tiempoS) {
-    return tiempoS + gapOffsetS;
+  function aplicarGapFn(tiempoS) {
+    return aplicarGap ? tiempoS + gapOffsetS : tiempoS;
   }
 
   function finalizarLinea() {
@@ -1419,14 +1454,14 @@ function parsearSyncTxt(texto) {
       const ultimo = palabrasLinea[palabrasLinea.length - 1];
       segmentos.push({
         parte: parteActual,
-        start: aplicarGap(primero.start),
-        end: aplicarGap(ultimo.end),
+        start: aplicarGapFn(primero.start),
+        end: aplicarGapFn(ultimo.end),
         text: textoLinea.trim(),
         renglon: renglon,
         words: palabrasLinea.map((w, i) => ({
           ...w,
-          start: aplicarGap(w.start),
-          end: aplicarGap(w.end),
+          start: aplicarGapFn(w.start),
+          end: aplicarGapFn(w.end),
           id: renglon * 1000 + i,
           renglon: renglon
         }))
@@ -1440,12 +1475,11 @@ function parsearSyncTxt(texto) {
     const linea = lineaRaw.trim();
     if (!linea) continue;
     if (linea.startsWith("#")) {
-      // Leer #GAP: valor en milisegundos (p.ej. #GAP:17990 = 17.99 s)
       const gapMatch = linea.match(/^#GAP:\s*(\d+)/i);
       if (gapMatch) {
         gapOffsetMs = Number(gapMatch[1]) || 0;
         gapOffsetS = gapOffsetMs / 1000;
-        console.log(`🎵 GAP detectado: ${gapOffsetMs} ms = ${gapOffsetS.toFixed(2)} s`);
+        console.log(`🎵 GAP detectado: ${gapOffsetMs} ms = ${gapOffsetS.toFixed(2)} s (aplicarGap=${aplicarGap})`);
       }
       continue;
     }
@@ -1459,12 +1493,10 @@ function parsearSyncTxt(texto) {
       continue;
     }
     if (linea.startsWith("-")) {
-      // separador de línea: cierra el renglón actual
       finalizarLinea();
       continue;
     }
     if (linea.startsWith(":")) {
-      // : start dur pitch palabra (tiempos en décimas de segundo)
       const partes = linea.slice(1).trim().split(/\s+/);
       const startDec = Number(partes[0]) || 0;
       const durDec = Number(partes[1]) || 0;
@@ -1472,9 +1504,6 @@ function parsearSyncTxt(texto) {
       const textoPalabra = partes.slice(3).join(" ").trim();
       const start = startDec / 10;
       const end = (startDec + durDec) / 10;
-      // El pitch del sync.txt (UltraStar) no es MIDI absoluto: se convierte
-      // sumando 60 (60 = C4). Valores < 36 se clampeaban a C2 en el pentagrama
-      // de karaoke.js, por eso todas las barras aparecían en C2.
       const midi = Number.isFinite(pitch) ? Math.round(pitch + 60) : null;
       palabrasLinea.push({
         word: textoPalabra,
@@ -1823,7 +1852,12 @@ export async function importCatalog() {
             continue;
           }
 
-          let gapOffsetMs = 0;
+  let gapOffsetMs = 0;
+  let gapOffsetS = 0;
+
+  function aplicarGap(tiempoS) {
+    return aplicarGap ? tiempoS + gapOffsetS : tiempoS;
+  }
 
           // PRIMER CHECK: Verificar que el archivo de audio existe (detectar extensión real)
           const audioExtensions = ['mp3', 'wav', 'ogg', 'webm', 'm4a'];
@@ -1941,11 +1975,13 @@ export async function importCatalog() {
                   console.warn(`⚠️ ${song.title}: error subiendo sync.txt a R2: ${errTxt}`);
                 }
                 // Parsear sincronización (incluye GAP offset de la intro)
-                const parseado = parsearSyncTxt(syncTexto);
+                const parseado = parsearSyncTxt(syncTexto, { aplicarGap: false });
                 lyricsSegments = parseado.segmentos;
                 textoPlano = parseado.textoPlano;
-                gapOffsetMs = parseado.gapOffsetMs || 0;
-                console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt (GAP ${gapOffsetMs} ms)`);
+                // FIX: Catálogo usa audios karaoke SIN intro instrumental,
+                // por eso NO se aplica el GAP del UltraStar (evita silencio inicial).
+                gapOffsetMs = 0; // parseado.gapOffsetMs || 0;
+                console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt (GAP ignorado para catálogo)`);
               } else {
                 console.warn(`⚠️ ${song.title}: no se encontró sync.txt (estado ${syncResp.status})`);
               }
