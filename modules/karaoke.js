@@ -2392,13 +2392,13 @@ function createSegmentFromWords(words) {
  * palabra por palabra en su línea).
  * Ahora usa estimación por sílabas en lugar de longitud de caracteres.
  */
-function ensureTextLineTimings(segments, totalDuration) {
+function ensureTextLineTimings(segments, totalDuration, { forceRetime = false } = {}) {
   if (!Array.isArray(segments) || !segments.length) return segments;
 
   const starts = segments.map((s, i) => Number.isFinite(s.start) ? s.start : 0);
   const ends = segments.map((s, i) => Number.isFinite(s.end) ? s.end : starts[i]);
   const span = Math.max(...ends) - Math.min(...starts);
-  if (span >= 0.8) return segments; // ya tienen tiempos reales
+  if (!forceRetime && span >= 0.8) return segments; // ya tienen tiempos reales
 
   const dur = (Number.isFinite(totalDuration) && totalDuration > 1)
     ? totalDuration
@@ -2516,7 +2516,7 @@ export async function loadKaraokeSong(id) {
       // El token descarta metadatos obsoletos si se cargó otro tema después.
       track.addEventListener("loadedmetadata", () => {
         if (mySeq !== karaokeLoadSeq) return;
-        textSegments = ensureTextLineTimings(karaokeLoadedLyrics, track.duration);
+        textSegments = ensureTextLineTimings(karaokeLoadedLyrics, track.duration, { forceRetime: !!(karaokeLoadedItem?.metadata?.folder || karaokeLoadedItem?.metadata?.id) });
         cargarLetrasEnMonitor();
         drawKaraokeMonitor(track.currentTime || 0, -1, -1);
       }, { once: true });
@@ -2548,7 +2548,7 @@ export async function loadKaraokeSong(id) {
       karaokeLoadedLyrics = [];
     }
 
-    textSegments = ensureTextLineTimings(karaokeLoadedLyrics, track?.duration);
+    textSegments = ensureTextLineTimings(karaokeLoadedLyrics, track?.duration, { forceRetime: !!(karaokeLoadedItem?.metadata?.folder || karaokeLoadedItem?.metadata?.id) });
 
     cargarLetrasEnMonitor();
 

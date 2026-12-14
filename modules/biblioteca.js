@@ -1975,13 +1975,13 @@ export async function importCatalog() {
                   console.warn(`⚠️ ${song.title}: error subiendo sync.txt a R2: ${errTxt}`);
                 }
                 // Parsear sincronización (incluye GAP offset de la intro)
-                const parseado = parsearSyncTxt(syncTexto, { aplicarGap: false });
+                const parseado = parsearSyncTxt(syncTexto, { aplicarGap: true });
                 lyricsSegments = parseado.segmentos;
                 textoPlano = parseado.textoPlano;
-                // FIX: Catálogo usa audios karaoke SIN intro instrumental,
-                // por eso NO se aplica el GAP del UltraStar (evita silencio inicial).
-                gapOffsetMs = 0; // parseado.gapOffsetMs || 0;
-                console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt (GAP ignorado para catálogo)`);
+                // Catálogo usa audios karaoke CON intro instrumental,
+                // SÍ se aplica el GAP del UltraStar.
+                gapOffsetMs = parseado.gapOffsetMs || 0;
+                console.log(`📝 ${song.title}: ${lyricsSegments.length} renglón(es) parseado(s) del sync.txt (GAP ${gapOffsetMs}ms aplicado)`);
               } else {
                 console.warn(`⚠️ ${song.title}: no se encontró sync.txt (estado ${syncResp.status})`);
               }
