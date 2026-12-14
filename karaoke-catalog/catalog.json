@@ -18,6 +18,12 @@
       "title": "El Cigarrillo",
       "artist": "Ana Gabriel",
       "folder": "el-cigarrillo-ana-gabriel"
+    },
+    {
+      "id": "el-no-soy-yo-blas-canto",
+      "title": "El No Soy Yo",
+      "artist": "Blas Cantó",
+      "folder": "el-no-soy-yo-blas-canto"
     }
   ]
 }
