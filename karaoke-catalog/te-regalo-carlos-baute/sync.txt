@@ -1,7 +1,7 @@
 #TITLE:Te regalo
 #ARTIST:Carlos Baute
 #MP3:Carlos Baute - Te regalo.mp3
-#BPM:240
+#BPM:120
 #GAP:2812,5
 : 0 1 54 Hoy 
 : 2 11 54 amanecí 
