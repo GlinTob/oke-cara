@@ -2403,12 +2403,16 @@ function ensureTextLineTimings(segments, totalDuration, { forceRetime = false } 
   const dur = (Number.isFinite(totalDuration) && totalDuration > 1)
     ? totalDuration
     : Math.max(3, segments.length * 2.4);
-  const usable = Math.max(2, dur - 1.0);
+
+  // Preservar offset inicial (GAP) cuando forceRetime
+  const initialOffset = forceRetime ? Math.min(...starts) : 0;
+  const usable = Math.max(2, dur - initialOffset - 0.5);
   const step = usable / segments.length;
 
   return segments.map((seg, i) => {
-    const lineStart = 0.5 + i * step;
-    const lineEnd = 0.5 + (i + 1) * step;
+    // Primera línea empieza en initialOffset + 0.5s (o su tiempo original si es 0)
+    const lineStart = initialOffset + 0.5 + i * step;
+    const lineEnd = initialOffset + 0.5 + (i + 1) * step;
     const rawWords = (Array.isArray(seg.words) && seg.words.length)
       ? seg.words
       : null;
